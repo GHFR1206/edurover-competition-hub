@@ -1,6 +1,7 @@
 {{--
     Realtime meta tags. A page opts into live updates by passing $liveEvent,
-    $liveCategory and/or $liveArena. Without them no websocket is opened.
+    $liveCategory, $liveArena and/or $liveArenas (array). Without them no
+    websocket is opened.
 --}}
 <meta name="reverb-key" content="{{ config('realtime.key') }}">
 <meta name="reverb-host" content="{{ config('realtime.host') }}">
@@ -14,4 +15,10 @@
 @endisset
 @isset($liveArena)
     <meta name="live-arena" content="{{ $liveArena }}">
+@endisset
+@isset($liveArenas)
+    <meta name="live-arenas" content="{{ collect($liveArenas)->implode(',') }}">
+@endisset
+@isset($liveTeam)
+    <meta name="live-team" content="{{ $liveTeam }}">
 @endisset

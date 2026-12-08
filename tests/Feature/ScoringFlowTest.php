@@ -1,105 +1,177 @@
 <?php
 
+use App\Enums\AchievementStatus;
 use App\Enums\RunStatus;
-use App\Enums\ScoreStatus;
+use App\Models\AchievementEvent;
+use App\Models\Arena;
+use App\Models\ArenaAssignment;
 use App\Models\Category;
+use App\Models\Challenge;
+use App\Models\Event;
+use App\Models\EvidenceFile;
 use App\Models\Run;
 use App\Models\Score;
+use App\Models\ScoreObject;
+use App\Models\Team;
 use App\Models\User;
+use App\Services\Achievement\AchievementVotingService;
 use App\Services\PublicationService;
 use App\Services\ScoringService;
-use Database\Seeders\DemoSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Validation\ValidationException;
 
+/**
+ * End-to-end of the voting flow that replaced the old per-judge manual form:
+ * a robot event becomes an achievement, judges vote, the run total is
+ * computed, and the Chief publishes the category once nothing is pending.
+ */
 beforeEach(function () {
     $this->seed(RolesAndPermissionsSeeder::class);
-    $this->seed(DemoSeeder::class);
+
+    $this->event = Event::factory()->create(['status' => 'running']);
+    $this->category = Category::factory()->create(['event_id' => $this->event->id]);
+    $this->arena = Arena::factory()->create(['event_id' => $this->event->id]);
+    $this->team = Team::factory()->create(['category_id' => $this->category->id]);
+    $this->challenge = Challenge::factory()->create(['category_id' => $this->category->id]);
+
+    $this->object = ScoreObject::factory()->create([
+        'challenge_id' => $this->challenge->id,
+        'code' => 'SD-GRIP',
+        'points_per_unit' => 10,
+    ]);
+
+    $this->run = Run::factory()->create([
+        'event_id' => $this->event->id,
+        'category_id' => $this->category->id,
+        'arena_id' => $this->arena->id,
+        'team_id' => $this->team->id,
+        'status' => RunStatus::Finished,
+        'finished_at' => now(),
+    ]);
+
+    $this->judges = collect(range(1, 3))->map(function () {
+        $judge = User::factory()->create();
+        $judge->assignRole('judge');
+        ArenaAssignment::factory()->create([
+            'arena_id' => $this->arena->id,
+            'user_id' => $judge->id,
+            'role' => 'judge',
+            'is_active' => true,
+        ]);
+
+        return $judge;
+    });
+
+    $this->chief = User::factory()->create();
+    $this->chief->assignRole('chief_judge');
+
+    $this->voting = app(AchievementVotingService::class);
+
+    $this->makeEvent = fn (array $overrides = []) => AchievementEvent::create(array_merge([
+        'run_id' => $this->run->id,
+        'arena_id' => $this->arena->id,
+        'score_object_id' => $this->object->id,
+        'sensor' => 'color',
+        'value' => 'purple',
+        'device_seq' => 1,
+        'received_at' => now(),
+        'status' => AchievementStatus::Pending,
+        'source' => 'robot',
+        'label' => 'Gripper ungu',
+    ], $overrides));
 });
 
-it('lets a judge save and submit a score', function () {
-    $judge = User::where('email', 'juri@nanorobotic.test')->firstOrFail();
+function photoFor(AchievementEvent $event, User $judge): EvidenceFile
+{
+    return EvidenceFile::create([
+        'achievement_event_id' => $event->id,
+        'run_id' => $event->run_id,
+        'uploaded_by' => $judge->id,
+        'disk' => 'local',
+        'path' => 'evidence/flow.jpg',
+        'original_name' => 'bukti.jpg',
+        'mime_type' => 'image/jpeg',
+        'size_bytes' => 1024,
+        'kind' => 'photo',
+    ]);
+}
 
-    $run = Run::whereHas('category.challenges.scoreObjects')->firstOrFail();
-    $objects = $run->category->challenges->first()->scoreObjects;
+it('computes one score per run from the accepted achievement', function () {
+    $event = ($this->makeEvent)();
 
-    $entries = $objects->map(fn ($o) => [
-        'score_object_id' => $o->id,
-        'quantity' => $o->type->isPenalty() ? 0 : 1,
-        'achieved' => true,
-    ])->all();
+    photoFor($event, $this->judges[0]);
+    photoFor($event, $this->judges[1]);
 
-    $score = app(ScoringService::class)->saveDraft($run, $judge, $entries);
+    $this->voting->vote($event, $this->judges[0], 'approve');
+    $this->voting->vote($event, $this->judges[1], 'approve');
 
-    expect($score->status)->toBe(ScoreStatus::Draft)
-        ->and($score->lines)->toHaveCount($objects->count())
-        ->and($score->total)->toBeInt();
+    $scores = Score::where('run_id', $this->run->id)->get();
 
-    $submitted = app(ScoringService::class)->submit($score, $judge);
-    expect($submitted->status)->toBe(ScoreStatus::Submitted);
+    expect($scores)->toHaveCount(1)
+        ->and($scores->first()->total)->toBe(10)
+        ->and($scores->first()->source)->toBe('voting')
+        ->and($scores->first()->judge_id)->toBeNull();
 });
 
-it('enforces maker-checker on approval', function () {
-    $judge = User::where('email', 'juri@nanorobotic.test')->firstOrFail();
-    $chief = User::where('email', 'chief@nanorobotic.test')->firstOrFail();
+it('never creates a second score for the same run', function () {
+    $first = ($this->makeEvent)(['device_seq' => 1]);
+    $second = ($this->makeEvent)(['device_seq' => 2]);
 
-    $score = Score::where('status', ScoreStatus::Submitted->value)->firstOrFail();
+    foreach ([$first, $second] as $event) {
+        photoFor($event, $this->judges[0]);
+        photoFor($event, $this->judges[1]);
+        $this->voting->vote($event, $this->judges[0], 'approve');
+        $this->voting->vote($event, $this->judges[1], 'approve');
+    }
 
-    expect($judge->can('approve', $score))->toBeFalse()
-        ->and($chief->can('approve', $score))->toBeTrue();
+    // Two accepted events still yield a single row (the one-score-per-run
+    // unique index would reject a second one anyway).
+    expect(Score::where('run_id', $this->run->id)->count())->toBe(1)
+        ->and(Score::where('run_id', $this->run->id)->first()->total)->toBe(20);
+});
+
+it('lets the chief settle a tied achievement that no majority could decide', function () {
+    $event = ($this->makeEvent)();
+    $this->voting->recount($event);
+
+    // No judge voted yet, so it is still pending: the Chief may decide anyway.
+    $this->voting->decide($event, $this->chief, 'accepted', 'Bukti video panitia menunjukkan objek benar-benar diambil.');
+
+    expect($event->fresh()->status)->toBe(AchievementStatus::Overridden)
+        ->and($event->fresh()->decided_by)->toBe($this->chief->id)
+        ->and(Score::where('run_id', $this->run->id)->first()->total)->toBe(10);
+});
+
+it('refuses a chief decision without a reason', function () {
+    $event = ($this->makeEvent)();
+
+    expect(fn () => $this->voting->decide($event, $this->chief, 'accepted', 'pendek'))
+        ->toThrow(ValidationException::class);
 });
 
 it('publishes a category only when clean', function () {
-    $chief = User::where('email', 'chief@nanorobotic.test')->firstOrFail();
     $service = app(PublicationService::class);
 
-    $category = Category::whereHas('runs')->firstOrFail();
+    // No score row yet -> blocked.
+    expect($service->blockingReasons($this->category->fresh()))->not->toBeEmpty();
 
-    // Fresh demo data has unfinished runs and unapproved scores -> blocked.
-    $reasons = $service->blockingReasons($category);
-    expect($reasons)->not->toBeEmpty();
+    // Compute the score so the run has one.
+    app(ScoringService::class)->recalculate($this->run);
 
-    // Bring every run to a settled state and approve every score.
-    foreach ($category->runs as $run) {
-        $run->status = RunStatus::Finished;
-        $run->save();
+    expect($service->blockingReasons($this->category->fresh()))->toBeEmpty();
 
-        if ($run->scores->isEmpty()) {
-            $judge = User::where('email', 'juri@nanorobotic.test')->firstOrFail();
-            $run->scores()->create([
-                'judge_id' => $judge->id,
-                'version' => 1,
-                'status' => ScoreStatus::Submitted,
-                'subtotal' => 0,
-                'penalty_total' => 0,
-                'total' => 0,
-                'submitted_at' => now(),
-            ]);
-            $run->load('scores');
-        }
-
-        foreach ($run->scores as $score) {
-            $service->approve($score, $chief);
-        }
-    }
-
-    $blocked = $service->blockingReasons($category->fresh());
-    expect($blocked)->toBeEmpty();
-
-    expect($service->publish($category->fresh(), $chief))->toBeEmpty();
-    expect($category->fresh()->isPublished())->toBeTrue();
+    expect($service->publish($this->category->fresh(), $this->chief))->toBeEmpty()
+        ->and($this->category->fresh()->isPublished())->toBeTrue();
 });
 
-it('blocks publication while scores are unapproved', function () {
-    $chief = User::where('email', 'chief@nanorobotic.test')->firstOrFail();
-    $service = app(PublicationService::class);
+it('blocks publication while an achievement is still undecided', function () {
+    ($this->makeEvent)();
 
-    $category = Category::whereHas('runs')->firstOrFail();
-    $category->runs()->update(['status' => RunStatus::Finished->value]);
+    app(ScoringService::class)->recalculate($this->run);
 
-    $reasons = $service->blockingReasons($category->fresh());
-    expect($reasons)->not->toBeEmpty();
+    $reasons = app(PublicationService::class)->blockingReasons($this->category->fresh());
 
-    $result = $service->publish($category->fresh(), $chief);
-    expect($result)->not->toBeEmpty();
-    expect($category->fresh()->isPublished())->toBeFalse();
+    expect(collect($reasons)->contains(fn ($r) => str_contains($r, 'belum diputuskan')))->toBeTrue()
+        ->and(app(PublicationService::class)->publish($this->category->fresh(), $this->chief))->not->toBeEmpty()
+        ->and($this->category->fresh()->isPublished())->toBeFalse();
 });

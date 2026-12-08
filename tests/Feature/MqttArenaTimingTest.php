@@ -84,6 +84,59 @@ it('rejects a device whose arena is inactive', function () {
         ->assertForbidden();
 });
 
+it('throttles repeated failed logins for one username', function () {
+    config()->set('nanorobotic.mqtt.auth_rate_limit', 3);
+
+    foreach (range(1, 3) as $_) {
+        $this->postJson('/api/mqtt/auth', ['username' => 'arena-a1', 'password' => 'salah'])
+            ->assertForbidden();
+    }
+
+    // The fourth attempt is refused by the limiter before the password is
+    // even checked, so brute forcing one device is bounded.
+    $this->postJson('/api/mqtt/auth', ['username' => 'arena-a1', 'password' => 'salah'])
+        ->assertStatus(429);
+});
+
+it('keeps the throttle per username so one device cannot lock out others', function () {
+    config()->set('nanorobotic.mqtt.auth_rate_limit', 2);
+
+    // Exhaust arena-a1's budget...
+    foreach (range(1, 2) as $_) {
+        $this->postJson('/api/mqtt/auth', ['username' => 'arena-a1', 'password' => 'salah'])
+            ->assertForbidden();
+    }
+
+    $this->postJson('/api/mqtt/auth', ['username' => 'arena-a1', 'password' => 'salah'])
+        ->assertStatus(429);
+
+    // ...another device on the same broker IP still authenticates normally.
+    $other = ArenaDevice::create([
+        'arena_id' => $this->arena->id,
+        'name' => 'Perangkat A1b',
+        'username' => 'arena-a1b',
+        'password_hash' => password_hash('rahasia-lain', PASSWORD_BCRYPT),
+        'password_prefix' => 'rahasi…',
+    ]);
+
+    $this->postJson('/api/mqtt/auth', ['username' => $other->username, 'password' => 'rahasia-lain'])
+        ->assertOk();
+});
+
+it('clears the throttle after a successful login', function () {
+    config()->set('nanorobotic.mqtt.auth_rate_limit', 2);
+
+    $this->postJson('/api/mqtt/auth', ['username' => 'arena-a1', 'password' => 'salah'])
+        ->assertForbidden();
+
+    $this->postJson('/api/mqtt/auth', ['username' => 'arena-a1', 'password' => 'rahasia-perangkat'])
+        ->assertOk();
+
+    // Counter cleared, so a later typo does not immediately hit the cap.
+    $this->postJson('/api/mqtt/auth', ['username' => 'arena-a1', 'password' => 'salah'])
+        ->assertForbidden();
+});
+
 it('never grants broker superuser rights', function () {
     $this->postJson('/api/mqtt/superuser', ['username' => 'arena-a1'])->assertForbidden();
 });
@@ -91,13 +144,21 @@ it('never grants broker superuser rights', function () {
 /* -------------------------------------------------------------- broker ACL */
 
 it('allows a device to publish on its own arena topics', function () {
-    foreach (['start', 'laps', 'finish', 'timing', 'telemetry', 'hello'] as $leaf) {
+    foreach (ArenaTopics::INBOUND_LEAVES as $leaf) {
         $this->postJson('/api/mqtt/acl', [
             'username' => 'arena-a1',
             'topic' => "arena/{$this->arena->uuid}/{$leaf}",
             'acc' => 2,
         ])->assertOk();
     }
+});
+
+it('allows a device to publish a physical achievement event', function () {
+    $this->postJson('/api/mqtt/acl', [
+        'username' => 'arena-a1',
+        'topic' => "arena/{$this->arena->uuid}/event",
+        'acc' => 2,
+    ])->assertOk();
 });
 
 it('allows a device to read its own arena subtree', function () {

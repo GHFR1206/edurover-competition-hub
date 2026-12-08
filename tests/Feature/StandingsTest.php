@@ -1,7 +1,9 @@
 <?php
 
+use App\Enums\AchievementStatus;
 use App\Enums\RunStatus;
 use App\Enums\ScoreObjectType;
+use App\Models\AchievementEvent;
 use App\Models\Arena;
 use App\Models\Category;
 use App\Models\Challenge;
@@ -11,7 +13,6 @@ use App\Models\Run;
 use App\Models\Score;
 use App\Models\ScoreObject;
 use App\Models\Team;
-use App\Models\User;
 use App\Services\StandingsService;
 use Database\Seeders\RolesAndPermissionsSeeder;
 
@@ -24,7 +25,7 @@ beforeEach(function () {
 
     $this->rulebook = Rulebook::factory()->create([
         'category_id' => $this->category->id,
-        'aggregation' => ['attempt' => 'best', 'judges' => 'average'],
+        'aggregation' => ['attempt' => 'best'],
         'tie_break_order' => ['primary_achievement', 'penalty', 'time', 'extra_run'],
     ]);
 
@@ -40,22 +41,23 @@ beforeEach(function () {
         'challenge_id' => $this->challenge->id,
         'points_per_unit' => 10,
     ]);
-
-    $this->judges = User::factory()->count(3)->create();
 });
 
 /**
- * Create a finished run for a team with one approved score per judge.
+ * Create a finished run for a team with one voting-derived score.
  *
- * @param  array<int, int>  $judgeTotals
+ * Under the voting model a run has exactly one score row (`judge_id = null`),
+ * computed from accepted achievement events. `$achievements` adds that many
+ * accepted achievement events so tie-break counts have something to read.
  */
 function runWithScores(
     Team $team,
-    array $judgeTotals,
+    int $total,
     ?int $timeMs = null,
     int $attempt = 1,
-    ?int $achievements = 0,
+    int $achievements = 0,
     int $penaltyTotal = 0,
+    bool $withScore = true,
 ): Run {
     $run = Run::factory()->create([
         'event_id' => $team->category->event_id,
@@ -68,80 +70,43 @@ function runWithScores(
         'lap_count' => $timeMs !== null ? 1 : null,
     ]);
 
-    foreach ($judgeTotals as $index => $total) {
-        $judge = test()->judges[$index];
-
-        $score = Score::factory()->approved()->create([
+    if ($withScore) {
+        Score::factory()->create([
             'run_id' => $run->id,
-            'judge_id' => $judge->id,
+            'judge_id' => null,
+            'source' => 'voting',
             'subtotal' => $total + $penaltyTotal,
             'penalty_total' => $penaltyTotal,
             'total' => $total,
         ]);
+    }
 
-        // Each achievement line needs its own score object (unique index).
-        for ($i = 0; $i < $achievements; $i++) {
-            $object = ScoreObject::factory()->create([
-                'challenge_id' => test()->challenge->id,
-                'type' => ScoreObjectType::Achievement,
-                'points_per_unit' => 10,
-            ]);
-
-            $score->lines()->create([
-                'score_object_id' => $object->id,
-                'quantity' => 1,
-                'achieved' => true,
-                'points_per_unit_snapshot' => 10,
-                'computed_points' => 10,
-            ]);
-        }
+    for ($i = 0; $i < $achievements; $i++) {
+        AchievementEvent::create([
+            'run_id' => $run->id,
+            'arena_id' => test()->arena->id,
+            'score_object_id' => test()->achievement->id,
+            'sensor' => 'line',
+            'value' => 'black',
+            'sequence' => $i + 1,
+            'device_seq' => $i + 1,
+            'received_at' => now(),
+            'status' => AchievementStatus::Accepted,
+            'source' => 'robot',
+            'label' => 'Pencapaian '.($i + 1),
+        ]);
     }
 
     return $run->fresh();
 }
 
-/* ------------------------------------------------- judge aggregation */
-
-it('averages judge scores by default', function () {
-    $team = Team::factory()->create(['category_id' => $this->category->id]);
-
-    // 90 + 60 + 30 -> average 60, not the max (90).
-    runWithScores($team, [90, 60, 30]);
-
-    $row = app(StandingsService::class)->forCategory($this->category->fresh())->first();
-
-    expect($row['best_total'])->toBe(60);
-});
-
-it('takes the best judge score when the rulebook says best', function () {
-    $this->rulebook->update(['aggregation' => ['attempt' => 'best', 'judges' => 'best']]);
-
-    $team = Team::factory()->create(['category_id' => $this->category->id]);
-
-    runWithScores($team, [90, 60, 30]);
-
-    $row = app(StandingsService::class)->forCategory($this->category->fresh())->first();
-
-    expect($row['best_total'])->toBe(90);
-});
-
-it('sums judge scores when the rulebook says total', function () {
-    $this->rulebook->update(['aggregation' => ['attempt' => 'best', 'judges' => 'total']]);
-
-    $team = Team::factory()->create(['category_id' => $this->category->id]);
-
-    runWithScores($team, [90, 60, 30]);
-
-    $row = app(StandingsService::class)->forCategory($this->category->fresh())->first();
-
-    expect($row['best_total'])->toBe(180);
-});
+/* ----------------------------------------------------- attempt aggregation */
 
 it('uses the best attempt by default', function () {
     $team = Team::factory()->create(['category_id' => $this->category->id]);
 
-    runWithScores($team, [40], attempt: 1);
-    runWithScores($team, [80], attempt: 2);
+    runWithScores($team, 40, attempt: 1);
+    runWithScores($team, 80, attempt: 2);
 
     $row = app(StandingsService::class)->forCategory($this->category->fresh())->first();
 
@@ -150,16 +115,53 @@ it('uses the best attempt by default', function () {
 });
 
 it('sums attempts when the rulebook says total', function () {
-    $this->rulebook->update(['aggregation' => ['attempt' => 'total', 'judges' => 'average']]);
+    $this->rulebook->update(['aggregation' => ['attempt' => 'total']]);
 
     $team = Team::factory()->create(['category_id' => $this->category->id]);
 
-    runWithScores($team, [40], attempt: 1);
-    runWithScores($team, [80], attempt: 2);
+    runWithScores($team, 40, attempt: 1);
+    runWithScores($team, 80, attempt: 2);
 
     $row = app(StandingsService::class)->forCategory($this->category->fresh())->first();
 
     expect($row['best_total'])->toBe(120);
+});
+
+it('averages attempts when the rulebook says average', function () {
+    $this->rulebook->update(['aggregation' => ['attempt' => 'average']]);
+
+    $team = Team::factory()->create(['category_id' => $this->category->id]);
+
+    runWithScores($team, 40, attempt: 1);
+    runWithScores($team, 80, attempt: 2);
+
+    $row = app(StandingsService::class)->forCategory($this->category->fresh())->first();
+
+    expect($row['best_total'])->toBe(60);
+});
+
+it('ignores the retired judges aggregation key', function () {
+    // Old rulebooks still carry `judges`. It must not change the value: the
+    // score is already the single voting-derived total.
+    $this->rulebook->update(['aggregation' => ['attempt' => 'best', 'judges' => 'total']]);
+
+    $team = Team::factory()->create(['category_id' => $this->category->id]);
+    runWithScores($team, 90);
+
+    $row = app(StandingsService::class)->forCategory($this->category->fresh())->first();
+
+    expect($row['best_total'])->toBe(90);
+});
+
+it('prefers the chief override over the computed total', function () {
+    $team = Team::factory()->create(['category_id' => $this->category->id]);
+    $run = runWithScores($team, 80);
+
+    $run->scores()->first()->update(['override_total' => 65]);
+
+    $row = app(StandingsService::class)->forCategory($this->category->fresh())->first();
+
+    expect($row['best_total'])->toBe(65);
 });
 
 /* ------------------------------------------------------- tie-breaks */
@@ -168,8 +170,8 @@ it('breaks a points tie on primary achievement count', function () {
     $moreAchievements = Team::factory()->create(['category_id' => $this->category->id]);
     $fewerAchievements = Team::factory()->create(['category_id' => $this->category->id]);
 
-    runWithScores($moreAchievements, [100], achievements: 3);
-    runWithScores($fewerAchievements, [100], achievements: 1);
+    runWithScores($moreAchievements, 100, achievements: 3);
+    runWithScores($fewerAchievements, 100, achievements: 1);
 
     $standings = app(StandingsService::class)->forCategory($this->category->fresh());
 
@@ -182,8 +184,8 @@ it('breaks a points tie on fewer penalties when achievements are equal', functio
     $clean = Team::factory()->create(['category_id' => $this->category->id]);
     $penalised = Team::factory()->create(['category_id' => $this->category->id]);
 
-    runWithScores($clean, [100], achievements: 1, penaltyTotal: 0);
-    runWithScores($penalised, [100], achievements: 1, penaltyTotal: 20);
+    runWithScores($clean, 100, achievements: 1, penaltyTotal: 0);
+    runWithScores($penalised, 100, achievements: 1, penaltyTotal: 20);
 
     $standings = app(StandingsService::class)->forCategory($this->category->fresh());
 
@@ -195,8 +197,8 @@ it('falls back to arena time when points, achievements and penalties tie', funct
     $fast = Team::factory()->create(['category_id' => $this->category->id]);
     $slow = Team::factory()->create(['category_id' => $this->category->id]);
 
-    runWithScores($fast, [100], timeMs: 45_000, achievements: 1);
-    runWithScores($slow, [100], timeMs: 60_000, achievements: 1);
+    runWithScores($fast, 100, timeMs: 45_000, achievements: 1);
+    runWithScores($slow, 100, timeMs: 60_000, achievements: 1);
 
     $standings = app(StandingsService::class)->forCategory($this->category->fresh());
 
@@ -212,8 +214,8 @@ it('honours a custom tie-break order', function () {
     $fast = Team::factory()->create(['category_id' => $this->category->id]);
     $slow = Team::factory()->create(['category_id' => $this->category->id]);
 
-    runWithScores($fast, [100], timeMs: 30_000);
-    runWithScores($slow, [100], timeMs: 90_000);
+    runWithScores($fast, 100, timeMs: 30_000);
+    runWithScores($slow, 100, timeMs: 90_000);
 
     $standings = app(StandingsService::class)->forCategory($this->category->fresh());
 
@@ -221,22 +223,10 @@ it('honours a custom tie-break order', function () {
         ->and($standings[0]['tie_break'])->toBe('time>primary_achievement');
 });
 
-it('never ranks an unapproved score as official', function () {
+it('never ranks a run without a score as official', function () {
     $team = Team::factory()->create(['category_id' => $this->category->id]);
 
-    $run = Run::factory()->create([
-        'event_id' => $this->event->id,
-        'category_id' => $this->category->id,
-        'arena_id' => $this->arena->id,
-        'team_id' => $team->id,
-        'status' => RunStatus::Finished,
-    ]);
-
-    Score::factory()->submitted()->create([
-        'run_id' => $run->id,
-        'judge_id' => $this->judges[0]->id,
-        'total' => 999,
-    ]);
+    runWithScores($team, 0, withScore: false);
 
     $row = app(StandingsService::class)->forCategory($this->category->fresh())->first();
 
@@ -246,15 +236,15 @@ it('never ranks an unapproved score as official', function () {
 
 /* --------------------------------------------------------- time mode */
 
-it('ranks time-mode categories by official time and ignores judge points', function () {
+it('ranks time-mode categories by official time and ignores points', function () {
     $this->category->update(['scoring_mode' => 'time']);
 
     $fast = Team::factory()->create(['category_id' => $this->category->id]);
     $slow = Team::factory()->create(['category_id' => $this->category->id]);
 
-    // The slower team has the higher judge score; time mode must ignore it.
-    runWithScores($slow, [500], timeMs: 80_000);
-    runWithScores($fast, [10], timeMs: 50_000);
+    // The slower team has the higher score; time mode must ignore it.
+    runWithScores($slow, 500, timeMs: 80_000);
+    runWithScores($fast, 10, timeMs: 50_000);
 
     $standings = app(StandingsService::class)->forCategory($this->category->fresh());
 
@@ -269,8 +259,8 @@ it('uses a team best time across attempts in time mode', function () {
 
     $team = Team::factory()->create(['category_id' => $this->category->id]);
 
-    runWithScores($team, [], timeMs: 70_000, attempt: 1);
-    runWithScores($team, [], timeMs: 55_000, attempt: 2);
+    runWithScores($team, 0, timeMs: 70_000, attempt: 1);
+    runWithScores($team, 0, timeMs: 55_000, attempt: 2);
 
     $row = app(StandingsService::class)->forCategory($this->category->fresh())->first();
 
@@ -283,11 +273,11 @@ it('never ranks a disqualified run by its stopwatch reading in time mode', funct
     $clean = Team::factory()->create(['category_id' => $this->category->id]);
     $disqualified = Team::factory()->create(['category_id' => $this->category->id]);
 
-    runWithScores($clean, [], timeMs: 90_000);
+    runWithScores($clean, 0, timeMs: 90_000);
 
     // The device stopped the clock, but the run was disqualified: the fast
     // reading must be ignored so the DQ team cannot win the category.
-    $dq = runWithScores($disqualified, [], timeMs: 10_000);
+    $dq = runWithScores($disqualified, 0, timeMs: 10_000);
     $dq->update(['status' => RunStatus::Dq]);
 
     $service = app(StandingsService::class);
@@ -304,16 +294,16 @@ it('does not treat a disqualified stopwatch reading as a public result', functio
     $this->category->update(['scoring_mode' => 'time']);
 
     $team = Team::factory()->create(['category_id' => $this->category->id]);
-    $run = runWithScores($team, [], timeMs: 10_000);
+    $run = runWithScores($team, 0, timeMs: 10_000);
     $run->update(['status' => RunStatus::Dq]);
 
     $service = app(StandingsService::class);
 
-    expect($service->hasApprovedScores($this->category->fresh()))->toBeFalse();
+    expect($service->hasOfficialScores($this->category->fresh()))->toBeFalse();
 
     $run->update(['status' => RunStatus::Finished]);
 
-    expect($service->hasApprovedScores($this->category->fresh()))->toBeTrue();
+    expect($service->hasOfficialScores($this->category->fresh()))->toBeTrue();
 });
 
 it('formats stopwatch values for display', function () {

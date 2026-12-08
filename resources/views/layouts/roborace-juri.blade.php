@@ -9,13 +9,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Lilita+One&family=Nunito:wght@400;600;700;800&family=JetBrains+Mono:wght@700;800&family=Inter:wght@400;700&display=swap">
-    @vite(['resources/css/roborace/juri.css', 'resources/css/roborace/account.css'])
+    @vite(['resources/css/roborace/juri.css', 'resources/css/roborace/account.css', 'resources/css/roborace/juri-voting.css', 'resources/js/realtime.js'])
+    @include('partials.realtime-meta')
 </head>
 <body>
 @php
     $juriNav = [
-        ['id' => 'remote', 'label' => 'Suara Remote', 'route' => 'judge.tasks.index'],
-        ['id' => 'manual', 'label' => 'Nilai Manual', 'route' => 'judge.scores.mine'],
+        ['id' => 'remote', 'label' => 'Pencapaian', 'route' => 'judge.achievements.index'],
+        ['id' => 'tugas', 'label' => 'Daftar Run', 'route' => 'judge.tasks.index'],
         ['id' => 'leaderboard', 'label' => 'Leaderboard', 'route' => 'public.leaderboard'],
     ];
     $activeNav = $page ?? 'remote';

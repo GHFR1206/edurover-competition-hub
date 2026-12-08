@@ -49,6 +49,13 @@ return [
         'password' => env('MQTT_PASSWORD', ''),
 
         /*
+        | Brute-force guard for `/api/mqtt/auth`. The broker sends every request
+        | from one IP, so the limiter keys on IP + username: a single bad
+        | device is throttled without capping the whole event.
+        */
+        'auth_rate_limit' => (int) env('MQTT_AUTH_RATE_LIMIT', 60),
+
+        /*
         | Topic namespace. A device may only publish below
         | `arena/{arena-uuid}/...` and read `arena/{arena-uuid}/#`, so the
         | prefix plus the UUID is the isolation boundary.

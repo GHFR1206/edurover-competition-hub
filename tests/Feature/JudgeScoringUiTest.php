@@ -1,8 +1,9 @@
 <?php
 
+use App\Enums\AchievementStatus;
 use App\Enums\CategoryStatus;
 use App\Enums\RunStatus;
-use App\Enums\ScoreObjectType;
+use App\Models\AchievementEvent;
 use App\Models\Arena;
 use App\Models\ArenaAssignment;
 use App\Models\Category;
@@ -22,24 +23,15 @@ beforeEach(function () {
     $this->category = Category::factory()->create(['event_id' => $this->event->id]);
     $this->arena = Arena::factory()->create(['event_id' => $this->event->id]);
     $this->team = Team::factory()->create(['category_id' => $this->category->id]);
-
     $this->challenge = Challenge::factory()->create(['category_id' => $this->category->id]);
 
-    ScoreObject::factory()->create([
+    $this->object = ScoreObject::factory()->create([
         'challenge_id' => $this->challenge->id,
         'name' => 'Bergerak maju',
-        'type' => ScoreObjectType::Achievement,
-    ]);
-
-    ScoreObject::factory()->penalty()->create([
-        'challenge_id' => $this->challenge->id,
-        'name' => 'Penalti tabrakan',
-        'points_per_unit' => 15,
     ]);
 
     $this->judge = User::factory()->create();
     $this->judge->assignRole('judge');
-
     ArenaAssignment::factory()->create([
         'arena_id' => $this->arena->id,
         'user_id' => $this->judge->id,
@@ -52,46 +44,61 @@ beforeEach(function () {
         'category_id' => $this->category->id,
         'arena_id' => $this->arena->id,
         'team_id' => $this->team->id,
-        'status' => RunStatus::Finished,
+        'status' => RunStatus::Running,
+        'started_at' => now()->subMinute(),
     ]);
 });
 
-it('renders the judge scoring form with separate manual and penalty sections', function () {
-    $response = $this->actingAs($this->judge)
-        ->get(route('judge.scores.edit', $this->run))
-        ->assertOk();
-
-    $html = $response->getContent();
-
-    // Both sections exist and are clearly labelled.
-    expect($html)->toContain('Penilaian manual')
-        ->and($html)->toContain('Penalti &amp; pelanggaran')
-        ->and($html)->toContain('Bergerak maju')
-        ->and($html)->toContain('Penalti tabrakan');
-
-    // Penalty lives inside its own section, not mixed with achievements.
-    expect(substr_count($html, 'class="parameter"'))->toBe(2);
-});
-
-it('lets the judge submit a penalty that reduces the total', function () {
-    $objects = $this->challenge->scoreObjects()->get();
-
-    $achievement = $objects->firstWhere('type', ScoreObjectType::Achievement);
-    $penalty = $objects->firstWhere('type', ScoreObjectType::Penalty);
+it('renders the judge voting queue with the pending achievement', function () {
+    AchievementEvent::create([
+        'run_id' => $this->run->id,
+        'arena_id' => $this->arena->id,
+        'score_object_id' => $this->object->id,
+        'sensor' => 'color',
+        'value' => 'purple',
+        'device_seq' => 1,
+        'received_at' => now(),
+        'status' => AchievementStatus::Pending,
+        'source' => 'robot',
+        'label' => 'Bergerak maju',
+    ]);
 
     $this->actingAs($this->judge)
-        ->post(route('judge.scores.store', $this->run), [
-            'entries' => [
-                ['score_object_id' => $achievement->id, 'quantity' => 2, 'achieved' => 1],
-                ['score_object_id' => $penalty->id, 'quantity' => 1, 'achieved' => 1],
-            ],
-        ])
-        ->assertRedirect();
+        ->get(route('judge.achievements.index'))
+        ->assertOk()
+        ->assertSee('Antrean Pencapaian')
+        ->assertSee('Bergerak maju');
+});
 
-    $score = $this->run->fresh()->scores()->firstOrFail();
+it('shows the run list with the pending-vote count', function () {
+    AchievementEvent::create([
+        'run_id' => $this->run->id,
+        'arena_id' => $this->arena->id,
+        'score_object_id' => $this->object->id,
+        'sensor' => 'color',
+        'value' => 'purple',
+        'device_seq' => 1,
+        'received_at' => now(),
+        'status' => AchievementStatus::Pending,
+        'source' => 'robot',
+        'label' => 'Bergerak maju',
+    ]);
 
-    expect($score->penalty_total)->toBe(15)
-        ->and($score->total)->toBe($score->subtotal - 15);
+    $this->actingAs($this->judge)
+        ->get(route('judge.tasks.index'))
+        ->assertOk()
+        ->assertSee('Daftar Run')
+        ->assertSee('1 menunggu suara');
+});
+
+it('no longer exposes the legacy manual scoring page', function () {
+    $this->actingAs($this->judge)
+        ->get("/juri/run/{$this->run->uuid}/nilai")
+        ->assertNotFound();
+
+    $this->actingAs($this->judge)
+        ->get('/juri/skor-saya')
+        ->assertNotFound();
 });
 
 it('keeps judge pages visible on phones (no display:none regression)', function () {
@@ -107,9 +114,7 @@ it('keeps judge pages visible on phones (no display:none regression)', function 
     $mobileBlock = $match[1];
 
     expect($mobileBlock)->not->toContain(".page {\n    display: none;")
-        ->and($css)->toContain('@media (max-width: 1119px)')
-        ->and($css)->toContain('.score-section')
-        ->and($css)->toContain('.penalty-section');
+        ->and($css)->toContain('@media (max-width: 1119px)');
 });
 
 /* -------------------------------------------- event admin scoring mode */

@@ -1,7 +1,9 @@
 <?php
 
+use App\Enums\AchievementStatus;
 use App\Enums\CategoryStatus;
 use App\Enums\RunStatus;
+use App\Models\AchievementEvent;
 use App\Models\Arena;
 use App\Models\Category;
 use App\Models\Event;
@@ -63,23 +65,28 @@ it('blocks a time-mode category when a run has no official time', function () {
         ->and($reasons[0])->toContain('tanpa waktu resmi');
 });
 
-it('still requires approved judge scores in jury mode', function () {
+it('blocks a jury-mode category while an achievement is still undecided', function () {
     $this->category->update(['scoring_mode' => 'jury']);
 
     $run = finishedTimedRun($this->category, $this->arena, 42_000);
-    $run->scores()->create([
-        'judge_id' => User::factory()->create()->id,
-        'version' => 1,
-        'status' => 'submitted',
-        'subtotal' => 10,
-        'penalty_total' => 0,
-        'total' => 10,
-        'submitted_at' => now(),
+
+    // A judge's per-judge score is no longer part of the model; what blocks
+    // publication is an achievement event that still needs a human decision.
+    AchievementEvent::create([
+        'run_id' => $run->id,
+        'arena_id' => $this->arena->id,
+        'sensor' => 'color',
+        'value' => 'yellow',
+        'device_seq' => 1,
+        'received_at' => now(),
+        'status' => AchievementStatus::Pending,
+        'source' => 'robot',
+        'label' => 'Checkpoint kuning',
     ]);
 
     $reasons = app(PublicationService::class)->blockingReasons($this->category);
 
-    expect(collect($reasons)->contains(fn ($r) => str_contains($r, 'belum disetujui')))->toBeTrue();
+    expect(collect($reasons)->contains(fn ($r) => str_contains($r, 'belum diputuskan')))->toBeTrue();
 });
 
 it('does not block publication for a disqualified run without a stopwatch reading', function () {

@@ -16,6 +16,26 @@ use Throwable;
  */
 class ArenaTopics
 {
+    /**
+     * The only leaves a device may write to.
+     *
+     * One source of truth: the broker ACL, the subscriber's subscription list
+     * and the docs all derive from this. Adding a leaf here is enough to let a
+     * device publish it *and* to make the hub listen for it -- forgetting one
+     * of the two lists is how a topic silently never arrives.
+     *
+     * @var list<string>
+     */
+    public const INBOUND_LEAVES = [
+        'start',
+        'laps',
+        'finish',
+        'timing',
+        'telemetry',
+        'hello',
+        'event',
+    ];
+
     public static function prefix(): string
     {
         return trim((string) config('nanorobotic.mqtt.topic_prefix', 'arena'), '/');

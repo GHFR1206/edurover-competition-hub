@@ -6,21 +6,23 @@ use App\Models\EvidenceFile;
 use App\Models\Run;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Serves private evidence files to authorised users only.
  *
  * Evidence lives on the private disk, so it is never linkable by URL alone.
- * Access is granted to staff (audit/evidence.view), to any judge or operator
- * assigned to the run's arena, to the run's own coach, and to the uploading
- * judge. Everyone else is denied.
+ * Access is granted to staff (audit/evidence.view), to the judge who uploaded
+ * the file, and to any judge or operator actively assigned to the run's arena.
+ *
+ * A coach is deliberately **not** allowed, even for their own school's team:
+ * a judge's photo is an internal verification aid, not a public result.
  */
 class EvidenceController extends Controller
 {
-    public function show(Request $request, EvidenceFile $evidence): Response
+    public function show(Request $request, EvidenceFile $evidence): StreamedResponse
     {
         abort_unless($this->canView($request->user(), $evidence), 403);
 
@@ -35,14 +37,9 @@ class EvidenceController extends Controller
 
     private function canView(User $user, EvidenceFile $evidence): bool
     {
+        // Global oversight (Chief Judge, Super Admin, Event Admin).
         if ($user->hasAnyPermission(['audit.view', 'evidence.view'])) {
             return true;
-        }
-
-        $run = Run::with('team')->find($evidence->run_id);
-
-        if (! $run) {
-            return false;
         }
 
         // The judge who uploaded it always keeps access to their own evidence.
@@ -50,12 +47,14 @@ class EvidenceController extends Controller
             return true;
         }
 
-        // The run's own coach (via their school).
-        if ($user->coachProfile?->school_id && $user->coachProfile->school_id === $run->team?->school_id) {
-            return true;
+        $run = Run::find($evidence->run_id);
+
+        if (! $run) {
+            return false;
         }
 
-        // Assigned arena staff (judge / operator).
+        // Assigned arena staff (judge / operator). A coach has no arena
+        // assignment, so this branch never grants them access.
         return $user->arenaAssignments()
             ->where('arena_id', $run->arena_id)
             ->where('is_active', true)

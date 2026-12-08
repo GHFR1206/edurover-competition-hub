@@ -1,7 +1,7 @@
 # ARSITEKTUR — NanoRobotic Competition Hub
 
 Sistem manajemen kompetisi robot EduRover (SD/SMP/SMA) dengan multi-arena paralel,
-penilaian juri berbasis poin, verifikasi/approval/publikasi Chief Judge, evidence vault,
+voting pencapaian oleh juri, keputusan/publikasi Chief Judge, evidence vault,
 audit trail, dan export kurasi.
 
 ## Stack
@@ -63,14 +63,14 @@ docker/
 | Entitas | Alur |
 |---|---|
 | Run | Scheduled → Called → Ready → Running → Finished (+ DNF / DQ / no-show / re-run) |
-| Score | Draft → Submitted → Approved (frozen) → Reopened → versi baru |
+| Score | satu skor per run, dihitung server dari pencapaian `accepted`; override Chief disimpan terpisah |
 | Category | Registration → Scheduled → Running → AllRunsFinished → Published |
 
 ## Prinsip keamanan
 
 1. **Least privilege** — permission granular, Policies per model.
-2. **Maker-checker** — pengisi skor ≠ pengesah; `ScorePolicy::approve` menolak bila `judge_id === user->id`.
-3. **Immutable** — skor `Approved` tak bisa diubah; koreksi lewat "reopen resmi" dengan alasan wajib.
+2. **Voting mayoritas** — 2/3 suara juri aktif menentukan satu pencapaian; seri diputuskan Chief Judge.
+3. **Jejak audit** — setiap keputusan Chief (terima/tolak/override) wajib beralasan dan tercatat.
 4. **PII** — NISN encrypted + hidden, tidak muncul di audit/export publik.
 5. **Visibilitas hasil** — diterapkan di Fase 6 (private channel, guest hanya pasca-Publish).
 6. **Telemetry** — di balik flag `FEATURE_TELEMETRY` (default OFF), tidak mempengaruhi nilai resmi.

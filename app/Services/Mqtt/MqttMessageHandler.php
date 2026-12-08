@@ -5,6 +5,7 @@ namespace App\Services\Mqtt;
 use App\Models\Arena;
 use App\Models\Run;
 use App\Models\TelemetryEvent;
+use App\Services\Achievement\AchievementIngestService;
 use App\Services\TimingException;
 use App\Services\TimingService;
 use Illuminate\Support\Carbon;
@@ -56,6 +57,13 @@ class MqttMessageHandler
 
         $leaf = $matches[2];
 
+        // `hello` may be sent with an empty payload: the device just wants the
+        // current run, so there is nothing to decode. Everything else must be
+        // a JSON object.
+        if ($leaf === 'hello') {
+            return $this->hello($arena);
+        }
+
         try {
             $data = json_decode($payload, true, 16, JSON_THROW_ON_ERROR);
 
@@ -68,12 +76,60 @@ class MqttMessageHandler
 
         return match ($leaf) {
             'start', 'laps', 'finish', 'timing' => $this->timing($arena, $leaf, $data),
+            'event' => $this->achievementEvent($arena, $data),
             'telemetry' => $this->telemetry($arena, $data),
-            'hello' => $this->hello($arena),
             // Outbound leaves (`current-run`, `ack`) must never be answered,
             // otherwise the hub would ack its own ack forever.
             default => $this->ack($topic, false, 'Topik tidak dikenali.', 'ignored'),
         };
+    }
+
+    /**
+     * A physical event reported by the robot (colour checkpoint, line, object
+     * picked, ...). The server maps `sensor` + `value` to a score object; a
+     * judge then votes on whether it really happened.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function achievementEvent(Arena $arena, array $data): array
+    {
+        $topic = ArenaTopics::inbound($arena, 'event');
+
+        $validator = Validator::make($data, [
+            'sensor' => ['required', 'string', 'max:32'],
+            'value' => ['nullable', 'string', 'max:32'],
+            'device_seq' => ['required', 'integer', 'min:0', 'max:9223372036854775807'],
+            'run' => ['nullable', 'string', 'max:64'],
+            'seq' => ['nullable', 'integer', 'min:1', 'max:255'],
+            'at_ms' => ['nullable', 'integer', 'min:0'],
+            'device' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        if ($validator->fails()) {
+            return $this->ack($topic, false, $validator->errors()->first(), 'rejected', $arena);
+        }
+
+        try {
+            $result = app(AchievementIngestService::class)->ingest($arena, $validator->validated());
+        } catch (Throwable $e) {
+            Log::error('Achievement ingest failed', ['arena' => $arena->code, 'error' => $e->getMessage()]);
+
+            return $this->ack($topic, false, 'Kejadian gagal disimpan.', 'retry', $arena);
+        }
+
+        $event = $result['event'] ?? null;
+
+        if (($result['outcome'] ?? '') === 'rejected') {
+            return $this->ack($topic, false, $result['message'] ?? 'Kejadian ditolak.', 'rejected', $arena);
+        }
+
+        return $this->ack($topic, true, null, $result['outcome'] ?? 'accepted', $arena, $event?->run, [
+            'event_id' => $event?->uuid,
+            'status' => $event?->status->value,
+            'label' => $event?->label,
+            'candidates' => $result['candidates'] ?? [],
+        ]);
     }
 
     /**
@@ -131,6 +187,20 @@ class MqttMessageHandler
         if (! $run) {
             // No live run yet: the device should keep the message buffered.
             return $this->ack(ArenaTopics::inbound($arena, $leaf), false, 'Tidak ada run aktif di arena ini.', 'retry', $arena);
+        }
+
+        // A start that arrives after the run already finished belongs to a
+        // stale buffer or a device that was not reset. Retrying would loop
+        // forever, so reject it explicitly.
+        if ($leaf === 'start' && $run->finished_ms !== null) {
+            return $this->ack(
+                ArenaTopics::inbound($arena, $leaf),
+                false,
+                'Run sudah selesai; sinyal start diabaikan.',
+                'rejected',
+                $arena,
+                $run,
+            );
         }
 
         try {

@@ -36,9 +36,9 @@
             </section>
             <section class="card stat-card reveal" style="animation-delay:110ms">
                 <span class="antenna"><img src="{{ asset('assets/33664.svg') }}" alt=""></span>
-                <span class="eyebrow neutral">SKOR MENUNGGU</span>
+                <span class="eyebrow neutral">SKOR SEMENTARA</span>
                 <b class="stat-number">{{ $pending }}</b>
-                <p>Penilaian menunggu verifikasi juri</p>
+                <p>Run dengan skor belum dipublikasikan</p>
             </section>
             <section class="card stat-card reveal" style="animation-delay:180ms">
                 <span class="antenna"><img src="{{ asset('assets/33664.svg') }}" alt=""></span>

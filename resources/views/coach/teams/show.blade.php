@@ -174,7 +174,7 @@
                             <span>
                                 {{ $run->status->label() }}
                                 @foreach ($run->scores as $score)
-                                    · {{ $score->status->label() }}: {{ $score->total }}
+                                    · {{ $run->category?->isPublished() ? 'Resmi' : 'Sementara' }}: {{ $score->effectiveTotal() }}
                                 @endforeach
                             </span>
                         </div>

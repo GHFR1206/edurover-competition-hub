@@ -1,0 +1,264 @@
+/*
+ * Judge voting screens (queue + detail).
+ *
+ * Semantic classes only — no Tailwind utilities. Colours and radii follow
+ * juri.css so the two stylesheets look like one design.
+ */
+
+.achievement-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.achievement-card-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 22px;
+  background: #f7f4ff;
+  border-left: 6px solid #c9b8f0;
+  animation: rise 0.45s both;
+}
+
+.achievement-card-item.status-perhatian { border-left-color: #e0a100; }
+.achievement-card-item.status-menunggu { border-left-color: #8a68d4; }
+.achievement-card-item.status-diterima { border-left-color: #14794f; }
+.achievement-card-item.status-ditolak { border-left-color: #b3324a; }
+.achievement-card-item.status-seri { border-left-color: #7a5a00; }
+.achievement-card-item.status-khusus { border-left-color: #5e3ba2; }
+
+.achievement-card-item.empty {
+  align-items: center;
+  text-align: center;
+  border-left-color: #ddd2f2;
+}
+
+.achievement-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.achievement-card-head h3 {
+  margin: 0 0 6px;
+  color: #5e3ba2;
+  font: 22px/1.2 "Lilita One";
+}
+
+.achievement-card-head span {
+  color: #6e7090;
+  font-size: 14px;
+}
+
+.new-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f5d23c;
+  color: #121326;
+  font: 10px "JetBrains Mono";
+  letter-spacing: 0.08em;
+  vertical-align: middle;
+}
+
+.achievement-status {
+  font-style: normal;
+  border-radius: 999px;
+  padding: 7px 12px;
+  height: max-content;
+  white-space: nowrap;
+  font: 13px "Fredoka";
+}
+
+.achievement-status.perhatian { color: #7a5a00; background: #fff6cc; }
+.achievement-status.menunggu { color: #5e3ba2; background: #ece7ff; }
+.achievement-status.diterima { color: #14794f; background: #ddf5ea; }
+.achievement-status.ditolak { color: #b3324a; background: #ffe4e9; }
+.achievement-status.seri { color: #7a5a00; background: #fff6cc; }
+.achievement-status.khusus { color: #fff; background: #5e3ba2; }
+
+.achievement-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.achievement-meta span {
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: #fff;
+  color: #5e3ba2;
+  font: 13px "Fredoka";
+}
+
+.vote-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.vote-count {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font: 12px "JetBrains Mono";
+}
+
+.vote-count.approve { background: #ddf5ea; color: #14794f; }
+.vote-count.reject { background: #ffe4e9; color: #b3324a; }
+.vote-count.pending { background: #ece7ff; color: #5e3ba2; }
+
+.achievement-card-item .chip {
+  align-self: flex-start;
+}
+
+.achievement-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.achievement-target {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px;
+  border-radius: 18px;
+  background: #faf7ff;
+  border: 2px solid #ece7ff;
+}
+
+.achievement-target strong {
+  color: #5e3ba2;
+  font: 20px "Lilita One";
+}
+
+.achievement-target span {
+  color: #6e7090;
+  font-size: 14px;
+}
+
+.achievement-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.target-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.target-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #fff;
+  border: 2px solid #ece7ff;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.target-option:hover {
+  border-color: #c9b8f0;
+}
+
+.target-option input {
+  margin-top: 4px;
+  accent-color: #5e3ba2;
+}
+
+.target-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.target-option strong {
+  color: #5e3ba2;
+  font: 16px "Fredoka";
+}
+
+.target-option small {
+  color: #6e7090;
+  font-size: 13px;
+}
+
+.vote-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vote-note span {
+  color: #6e7090;
+  font: 12px "JetBrains Mono";
+}
+
+.vote-note input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 2px solid #c9b8f0;
+  border-radius: 12px;
+  color: #121326;
+  background: #fff;
+}
+
+.evidence-current {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.evidence-current img {
+  width: 120px;
+  height: 90px;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 2px solid #ece7ff;
+}
+
+.evidence-current span {
+  color: #6e7090;
+  font-size: 14px;
+}
+
+.evidence-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.evidence-label {
+  color: #8a68d4;
+  font: 11px "JetBrains Mono";
+  letter-spacing: 0.08em;
+}
+
+.evidence-list li small {
+  color: #6e7090;
+  font-size: 12px;
+}
+
+.form-actions button.chip {
+  border: 0;
+}
+
+@media (max-width: 720px) {
+  .achievement-card-head {
+    flex-direction: column;
+  }
+
+  .evidence-current {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

@@ -2,11 +2,11 @@
 
 @section('title', 'Publikasi Hasil')
 
-@php($page = 'review')
+@php($page = 'publication')
 
 @section('hero')@endsection
 @section('hero-title', 'Saatnya hasil resmi.')
-@section('hero-subtitle', 'Publikasi terpisah dari persetujuan. Kategori hanya terbit bila semua run selesai dan semua skor disetujui.')
+@section('hero-subtitle', 'Kategori hanya terbit bila semua run selesai dan tidak ada pencapaian yang menggantung.')
 @section('hero-mascot', 'd8b40.png')
 
 @section('content')
@@ -51,7 +51,7 @@
             </div>
         @elseif ($row['publishable'])
             <span class="badge yellow">Siap dipublikasikan</span>
-            <p class="publish-meta">Semua run selesai dan semua skor telah disetujui.</p>
+            <p class="publish-meta">Semua run selesai dan tidak ada pencapaian yang menggantung.</p>
             <form method="POST" action="{{ route('chief.publication.publish', $category) }}">
                 @csrf
                 <div class="actions">

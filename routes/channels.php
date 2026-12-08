@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Arena;
+use App\Models\Team;
 use App\Models\User;
 use Illuminate\Support\Facades\Broadcast;
 
@@ -32,4 +33,20 @@ Broadcast::channel('arena.{arenaId}', function (User $user, int $arenaId) {
         ->where('arena_id', $arenaId)
         ->where('is_active', true)
         ->exists();
+});
+
+// Private team channel: a coach may follow their own team's provisional score.
+// Staff with audit access may follow any team.
+Broadcast::channel('team.{teamId}', function (User $user, int $teamId) {
+    if ($user->hasAnyPermission(['audit.view', 'evidence.view'])) {
+        return true;
+    }
+
+    $schoolId = $user->coachProfile?->school_id;
+
+    if (! $schoolId) {
+        return false;
+    }
+
+    return Team::where('id', $teamId)->where('school_id', $schoolId)->exists();
 });

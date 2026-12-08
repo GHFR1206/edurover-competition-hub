@@ -6,37 +6,41 @@
 
 @section('hero')@endsection
 @section('hero-title', 'Valid bukan berarti sudah resmi.')
-@section('hero-subtitle', 'Review penilaian, sahkan, lalu publikasikan hasil setiap level.')
+@section('hero-subtitle', 'Putuskan pencapaian yang menggantung, lalu publikasikan hasil setiap level.')
 @section('hero-mascot', '786e4.png')
 
 @section('content')
 <div class="stats">
     <section class="card">
-        <span class="eyebrow">MENUNGGU VERIFIKASI</span>
-        <b>{{ str_pad($submitted, 2, '0', STR_PAD_LEFT) }}</b>
-        <p>Skor juri menunggu keputusan Anda</p>
+        <span class="eyebrow">BELUM DIPUTUSKAN</span>
+        <b>{{ str_pad($open, 2, '0', STR_PAD_LEFT) }}</b>
+        <p>Pencapaian menunggu suara atau keputusan Anda</p>
         <i><img src="{{ asset('assets/33664.svg') }}" alt=""></i>
     </section>
     <section class="card">
-        <span class="eyebrow">DIBUKA ULANG</span>
-        <b>{{ str_pad($reopened, 2, '0', STR_PAD_LEFT) }}</b>
-        <p>Skor yang perlu ditinjau kembali</p>
+        <span class="eyebrow">SERI / TANPA MAYORITAS</span>
+        <b>{{ str_pad($tied, 2, '0', STR_PAD_LEFT) }}</b>
+        <p>Diputuskan langsung oleh Chief Judge</p>
         <i><img src="{{ asset('assets/33664.svg') }}" alt=""></i>
     </section>
     <section class="card">
-        <span class="eyebrow">SUDAH DISETUJUI</span>
-        <b>{{ str_pad($approved, 2, '0', STR_PAD_LEFT) }}</b>
-        <p>Skor resmi terverifikasi</p>
+        <span class="eyebrow">KATEGORI TERPUBLIKASI</span>
+        <b>{{ str_pad($published, 2, '0', STR_PAD_LEFT) }}</b>
+        <p>Hasil resmi sudah tampil untuk publik</p>
         <i><img src="{{ asset('assets/33664.svg') }}" alt=""></i>
     </section>
 </div>
 
 <section class="card">
-    <span class="eyebrow purple">MAKER-CHECKER</span>
+    <span class="eyebrow purple">ALUR KEPUTUSAN</span>
     <h2>Keputusan Anda</h2>
-    <p>Anda tidak dapat menyetujui skor yang Anda tulis sendiri. Telusuri antrean verifikasi untuk memulai.</p>
+    <p>
+        Skor tiap run dihitung otomatis dari pencapaian yang disetujui mayoritas juri.
+        Anda tidak menyetujui skor per juri; Anda memutuskan pencapaian yang seri atau belum
+        dipetakan, boleh menimpa total dengan alasan, lalu mempublikasikan hasil per kategori.
+    </p>
     <div class="actions">
-        <a class="button primary" href="{{ route('chief.verification.index') }}">Verifikasi skor</a>
+        <a class="button primary" href="{{ route('chief.achievements.index') }}">Antrean pencapaian</a>
         <a class="button" href="{{ route('chief.publication.index') }}">Publikasi hasil</a>
     </div>
 </section>

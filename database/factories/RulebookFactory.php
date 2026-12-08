@@ -18,7 +18,7 @@ class RulebookFactory extends Factory
             'version' => 1,
             'title' => 'Rulebook v1 (CONTOH, bukan final rulebook)',
             'summary' => 'Aturan contoh untuk pengembangan. Bukan rulebook resmi.',
-            'aggregation' => ['attempt' => 'best', 'judges' => 'average'],
+            'aggregation' => ['attempt' => 'best'],
             'tie_break_order' => ['primary_achievement', 'penalty', 'time', 'extra_run'],
             'penalties' => [],
             'retry_rules' => ['allow_re_run' => true, 'max_attempts' => 2],

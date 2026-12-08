@@ -17,18 +17,35 @@
 @endif
 
 <section class="card">
-    <h2>Jumlah juri per level</h2>
-    <div class="jury-grid">
-        @foreach (\App\Enums\Level::cases() as $level)
-            @php($count = $activities->where('role', 'judge')->count())
-            <div class="jury">
-                <span>{{ $level->publicLabel() }}</span>
-                <div><strong>{{ $panelSize }}</strong></div>
-                <b>Kuorum {{ $quorum }} dari {{ max($panelSize, 1) }} juri</b>
-                <small>Mayoritas suara membantu review.<br>Keputusan akhir tetap pada Chief Judge.</small>
-            </div>
-        @endforeach
-    </div>
+    <h2>Panel juri per arena</h2>
+    <p class="muted">
+        Setiap arena punya panel juri sendiri. Jumlah juri aktif per arena harus ganjil (1 atau 3)
+        agar mayoritas suara selalu jelas.
+    </p>
+
+    @if ($panels->isEmpty())
+        <p class="muted">Belum ada arena pada event ini.</p>
+    @else
+        <div class="jury-grid">
+            @foreach ($panels as $panel)
+                <div class="jury">
+                    <span>{{ $panel['arena']->name }}</span>
+                    <div><strong>{{ $panel['panelSize'] }}</strong></div>
+                    <b>Kuorum {{ $panel['quorum'] }} dari {{ max($panel['panelSize'], 1) }} juri</b>
+                    <small>
+                        @if ($panel['panelSize'] === 0)
+                            Belum ada juri aktif di arena ini.
+                        @elseif ($panel['odd'])
+                            ✓ Jumlah juri ganjil.
+                        @else
+                            ⚠ Jumlah juri genap — tambah atau nonaktifkan satu juri.
+                        @endif
+                        <br>Mayoritas suara membantu review. Keputusan akhir tetap pada Chief Judge.
+                    </small>
+                </div>
+            @endforeach
+        </div>
+    @endif
 </section>
 
 <section class="card">

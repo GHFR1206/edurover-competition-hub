@@ -8,8 +8,11 @@ use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 /**
- * Coach view of their own teams' scores. Only Submitted and Approved scores
- * are shown; Draft is never revealed.
+ * Coach view of their own teams' scores.
+ *
+ * Under the voting model a run has exactly one system-computed score. It is
+ * shown to the owning coach as provisional until the category is published,
+ * and becomes official afterwards.
  */
 class ResultController extends Controller
 {
@@ -31,8 +34,10 @@ class ResultController extends Controller
         $team->load(['school', 'category', 'certificates', 'runs.arena', 'runs.scores.lines.scoreObject']);
 
         $visibleRuns = $team->runs->map(function ($run) {
+            // Only the single voting-derived score is ever shown. Any legacy
+            // per-judge row is ignored.
             $run->setRelation('scores', $run->scores
-                ->filter(fn ($score) => $score->status->isVisibleToTeam())
+                ->where('source', 'voting')
                 ->values());
 
             return $run;
@@ -41,6 +46,7 @@ class ResultController extends Controller
         return view('coach.results.show', [
             'team' => $team,
             'runs' => $visibleRuns,
+            'liveTeam' => $team->id,
         ]);
     }
 }

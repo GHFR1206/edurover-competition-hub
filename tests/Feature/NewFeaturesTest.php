@@ -1,6 +1,7 @@
 <?php
 
-use App\Enums\ScoreStatus;
+use App\Enums\AchievementStatus;
+use App\Models\AchievementEvent;
 use App\Models\Appeal;
 use App\Models\Arena;
 use App\Models\Category;
@@ -14,13 +15,11 @@ use App\Models\Score;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\CertificateService;
-use App\Services\CorrectionService;
-use App\Services\PublicationService;
+use App\Services\ScoringService;
 use Database\Seeders\DemoSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 beforeEach(function () {
     $this->seed(RolesAndPermissionsSeeder::class);
@@ -48,30 +47,35 @@ it('rejects viewing another school\'s evidence', function () {
         ->assertForbidden();
 });
 
-it('lets a judge upload evidence with a draft score', function () {
+it('lets a judge upload photo evidence for an achievement', function () {
     Storage::fake('local');
 
     $judge = ($this->user)('juri');
-    $run = Run::whereHas('category.challenges.scoreObjects')->firstOrFail();
-    $objects = $run->category->challenges->first()->scoreObjects;
+    $arena = $judge->arenaAssignments()->where('is_active', true)->firstOrFail()->arena;
+    $run = Run::where('arena_id', $arena->id)->firstOrFail();
+    $object = $run->category->challenges->first()->scoreObjects->firstOrFail();
 
-    $entries = $objects->map(fn ($o) => [
-        'score_object_id' => $o->id,
-        'quantity' => $o->type->isPenalty() ? 0 : 1,
-        'achieved' => true,
-    ])->all();
+    $event = AchievementEvent::create([
+        'run_id' => $run->id,
+        'arena_id' => $arena->id,
+        'score_object_id' => $object->id,
+        'sensor' => 'color',
+        'value' => 'purple',
+        'device_seq' => 1,
+        'received_at' => now(),
+        'status' => AchievementStatus::Pending,
+        'source' => 'robot',
+        'label' => $object->name,
+    ]);
 
     $this->actingAs($judge)
-        ->post("/juri/run/{$run->uuid}/nilai", [
-            'entries' => $entries,
-            'evidence_files' => [UploadedFile::fake()->image('bukti.jpg', 640, 480)],
-            'evidence_kind' => 'photo',
-            'evidence_caption' => 'CP2 bersih',
+        ->post(route('judge.achievements.upload', $event), [
+            'evidence_file' => UploadedFile::fake()->image('bukti.jpg', 640, 480),
         ])
         ->assertRedirect();
 
-    expect($run->evidenceFiles()->count())->toBe(1)
-        ->and($run->evidenceFiles()->first()->uploaded_by)->toBe($judge->id);
+    expect($event->evidenceFiles()->count())->toBe(1)
+        ->and($event->evidenceFiles()->first()->uploaded_by)->toBe($judge->id);
 });
 
 /* ---------------------------------------------------------------- Incidents */
@@ -117,58 +121,32 @@ it('forbids an operator from reporting on an unassigned arena', function () {
         ->assertForbidden();
 });
 
-/* ---------------------------------------------------------------- Correction */
+/* ------------------------------------------------------------ Chief override */
 
-it('corrects an approved score and records history', function () {
+it('lets the chief override a run total without erasing the computed value', function () {
     $chief = ($this->user)('chief');
-    $score = Score::where('status', ScoreStatus::Submitted->value)->firstOrFail();
+    $score = Score::firstOrFail();
 
-    // Approve first so it becomes official.
-    app(PublicationService::class)->approve($score, $chief);
-    $score->refresh();
+    $computed = (int) $score->total;
 
-    $line = $score->lines()->first();
-    if (! $line) {
-        $run = $score->run;
-        $object = $run->category->challenges->first()->scoreObjects->first();
-        $line = $score->lines()->create([
-            'uuid' => (string) Str::uuid(),
-            'score_object_id' => $object->id,
-            'quantity' => 1,
-            'achieved' => true,
-            'points_per_unit_snapshot' => 10,
-            'computed_points' => 10,
-        ]);
-    }
-
-    $before = $score->total;
-
-    app(CorrectionService::class)->correct($score, $chief, [
-        ['line_id' => $line->id, 'quantity' => (int) $line->quantity + 1],
-    ], 'Kesalahan input juri ketiga.');
+    app(ScoringService::class)->override($score->run, $chief, 999, 'Penalti objek hilang belum terhitung.');
 
     $score->refresh();
-    expect($score->total)->not->toBe($before)
-        ->and($score->approvals()->where('decision', 'corrected')->exists())->toBeTrue();
+
+    expect($score->total)->toBe($computed)
+        ->and($score->override_total)->toBe(999)
+        ->and($score->effectiveTotal())->toBe(999)
+        ->and($score->override_by)->toBe($chief->id)
+        ->and($score->override_reason)->toBe('Penalti objek hilang belum terhitung.');
 });
 
-it('refuses to correct a score that is not yet official', function () {
+it('exposes the override in the audit trail', function () {
     $chief = ($this->user)('chief');
-    $score = Score::where('status', ScoreStatus::Submitted->value)->firstOrFail();
+    $score = Score::firstOrFail();
 
-    $object = $score->run->category->challenges->first()->scoreObjects->first();
-    $line = $score->lines()->create([
-        'uuid' => (string) Str::uuid(),
-        'score_object_id' => $object->id,
-        'quantity' => 1,
-        'achieved' => true,
-        'points_per_unit_snapshot' => 10,
-        'computed_points' => 10,
-    ]);
+    app(ScoringService::class)->override($score->run, $chief, 42, 'Koreksi hasil pemeriksaan ulang.');
 
-    expect(fn () => app(CorrectionService::class)->correct(
-        $score, $chief, [['line_id' => $line->id, 'quantity' => 5]], 'Coba koreksi.'
-    ))->toThrow(RuntimeException::class);
+    expect($score->fresh()->auditLogs()->where('action', 'updated')->exists())->toBeTrue();
 });
 
 /* ---------------------------------------------------------------- CSV export */

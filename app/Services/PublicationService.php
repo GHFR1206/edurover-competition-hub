@@ -2,21 +2,24 @@
 
 namespace App\Services;
 
+use App\Enums\AchievementStatus;
 use App\Enums\CategoryStatus;
 use App\Enums\RunStatus;
-use App\Enums\ScoreStatus;
 use App\Events\StandingsUpdated;
+use App\Models\AchievementEvent;
 use App\Models\Category;
 use App\Models\CategoryPublication;
-use App\Models\Score;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use RuntimeException;
 
 /**
- * Controls the Approve (Chief Judge) and Publish (separate step) lifecycle.
- * Publish is blocked until every run is settled and every score is approved.
+ * Category publication by the Chief Judge.
+ *
+ * Under the voting model there is no per-score approval step: a run's score is
+ * computed by the server from accepted achievements. Publication is blocked
+ * until every run is settled and no achievement is still waiting for a human
+ * decision (pending / tied / unmapped).
  */
 class PublicationService
 {
@@ -61,12 +64,19 @@ class PublicationService
             return $reasons;
         }
 
-        $unapproved = Score::whereIn('run_id', $runs->pluck('id'))
-            ->where('status', '!=', ScoreStatus::Approved->value)
+        // Under the voting model a score is computed by the server and needs no
+        // per-judge approval. Publication is blocked while any achievement
+        // event still waits for a human decision (pending / tied / unmapped).
+        $unresolved = AchievementEvent::whereIn('run_id', $runs->pluck('id'))
+            ->whereIn('status', [
+                AchievementStatus::Unmapped->value,
+                AchievementStatus::Pending->value,
+                AchievementStatus::Tied->value,
+            ])
             ->count();
 
-        if ($unapproved > 0) {
-            $reasons[] = "Masih ada {$unapproved} skor yang belum disetujui Chief Judge.";
+        if ($unresolved > 0) {
+            $reasons[] = "Masih ada {$unresolved} pencapaian yang belum diputuskan.";
         }
 
         $runsWithoutScore = $runs->filter(
@@ -113,71 +123,5 @@ class PublicationService
         StandingsUpdated::dispatch($category->fresh(), true);
 
         return [];
-    }
-
-    /** Approve a submitted score (maker-checker enforced in the controller/policy). */
-    public function approve(Score $score, User $chief): void
-    {
-        if ($score->status === ScoreStatus::Approved) {
-            throw new RuntimeException('Skor sudah disetujui.');
-        }
-
-        DB::transaction(function () use ($score, $chief) {
-            $score->status = ScoreStatus::Approved;
-            $score->approved_at = now();
-            $score->approved_by = $chief->id;
-            $score->save();
-
-            $score->approvals()->create([
-                'run_id' => $score->run_id,
-                'decision' => 'approved',
-                'decided_by' => $chief->id,
-                'decided_at' => now(),
-            ]);
-
-            $score->writeAudit('updated', null, ['status' => 'approved'], 'Penyetujuan skor');
-        });
-
-        $score->loadMissing('run.category');
-        StandingsUpdated::dispatch($score->run->category, $score->run->category->isPublished());
-    }
-
-    public function reject(Score $score, User $chief, string $reason): void
-    {
-        DB::transaction(function () use ($score, $chief, $reason) {
-            $score->status = ScoreStatus::Rejected;
-            $score->save();
-
-            $score->approvals()->create([
-                'run_id' => $score->run_id,
-                'decision' => 'rejected',
-                'reason' => $reason,
-                'decided_by' => $chief->id,
-                'decided_at' => now(),
-            ]);
-
-            $score->writeAudit('updated', null, ['status' => 'rejected'], $reason);
-        });
-    }
-
-    public function reopen(Score $score, User $chief, string $reason): void
-    {
-        DB::transaction(function () use ($score, $chief, $reason) {
-            $score->status = ScoreStatus::Reopened;
-            $score->reopened_at = now();
-            $score->reopened_by = $chief->id;
-            $score->reopen_reason = $reason;
-            $score->save();
-
-            $score->approvals()->create([
-                'run_id' => $score->run_id,
-                'decision' => 'reopened',
-                'reason' => $reason,
-                'decided_by' => $chief->id,
-                'decided_at' => now(),
-            ]);
-
-            $score->writeAudit('updated', null, ['status' => 'reopened'], $reason);
-        });
     }
 }

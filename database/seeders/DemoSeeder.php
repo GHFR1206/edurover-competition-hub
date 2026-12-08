@@ -67,14 +67,14 @@ class DemoSeeder extends Seeder
                 'status' => CategoryStatus::Scheduled,
                 'min_team_members' => 1,
                 'max_team_members' => 3,
-                'settings' => ['aggregation' => ['attempt' => 'best', 'judges' => 'average']],
+                'settings' => ['aggregation' => ['attempt' => 'best']],
             ]);
 
             $category->rulebooks()->create([
                 'version' => 1,
                 'title' => 'Rulebook v1 (CONTOH, bukan final rulebook)',
                 'summary' => 'Aturan contoh. Jangan dipakai untuk penilaian resmi.',
-                'aggregation' => ['attempt' => 'best', 'judges' => 'average'],
+                'aggregation' => ['attempt' => 'best'],
                 'tie_break_order' => ['primary_achievement', 'penalty', 'time', 'extra_run'],
                 'retry_rules' => ['allow_re_run' => true, 'max_attempts' => 2],
                 'status' => 'draft',
@@ -296,16 +296,19 @@ class DemoSeeder extends Seeder
                     'operator_id' => $operator?->id,
                 ]);
 
-                if ($status === RunStatus::Finished && $judge) {
+                // Under the voting model a run has one system-computed score,
+                // never one row per judge. Demo data uses a plain provisional
+                // row so the coach and public pages have something to show.
+                if ($status === RunStatus::Finished) {
                     Score::create([
                         'run_id' => $run->id,
-                        'judge_id' => $judge->id,
+                        'judge_id' => null,
                         'version' => 1,
-                        'status' => ScoreStatus::Submitted,
+                        'status' => ScoreStatus::Draft,
+                        'source' => 'voting',
                         'subtotal' => 120,
                         'penalty_total' => 0,
                         'total' => 120,
-                        'submitted_at' => now(),
                     ]);
                 }
             }

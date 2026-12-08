@@ -14,6 +14,7 @@ export default defineConfig({
                 'resources/css/roborace/coach.css',
                 'resources/css/roborace/event-admin.css',
                 'resources/css/roborace/juri.css',
+                'resources/css/roborace/juri-voting.css',
                 'resources/css/roborace/operator.css',
                 'resources/css/roborace/chief.css',
                 'resources/css/roborace/super-admin.css',

@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Coach;
 
 use App\Enums\CategoryStatus;
 use App\Enums\RegistrationStatus;
-use App\Enums\ScoreStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Event;
@@ -28,11 +27,16 @@ class TeamController extends Controller
     {
         $teams = $this->coachTeams($request);
 
+        // A score is "provisional" until its category is published. Under the
+        // voting model there is no per-score approval to wait for; the coach
+        // just sees the computed total before it becomes official.
+        $provisional = $teams->sum(fn (Team $t) => $t->runs->filter(
+            fn ($r) => $r->scores->isNotEmpty() && ! $r->category?->isPublished()
+        )->count());
+
         return view('coach.dashboard', [
             'teams' => $teams,
-            'pending' => $teams->sum(fn (Team $t) => $t->runs->sum(
-                fn ($r) => $r->scores->where('status', ScoreStatus::Submitted)->count()
-            )),
+            'pending' => $provisional,
         ]);
     }
 

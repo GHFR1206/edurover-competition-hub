@@ -165,6 +165,7 @@ class MqttSubscribeCommand extends Command
         $offset = 2 + $length;
 
         $qos = ($header >> 1) & 0x03;
+        $retain = ($header & 0x01) === 0x01;
         $packetId = null;
 
         if ($qos > 0) {
@@ -176,12 +177,33 @@ class MqttSubscribeCommand extends Command
 
         $this->line("← {$topic}");
 
+        // Inbound topics (start/laps/finish/event/...) are never retained: a
+        // stored message would be replayed on every reconnect and would look
+        // like a brand-new reading. Only outbound topics (current-run, ack)
+        // may carry the retain flag, and those are never subscribed here.
+        if ($retain) {
+            $this->warn('  diabaikan: pesan retained pada topik inbound');
+
+            if ($packetId !== null && $qos === 1) {
+                MqttConnection::puback($socket, $packetId);
+            }
+
+            return;
+        }
+
         try {
             $result = $handler->handle($topic, $payload);
         } catch (Throwable $e) {
+            // A database or decoding failure is temporary: answer `retry` so
+            // the device keeps the message buffered instead of silently
+            // dropping it (and never acking, which loops forever).
             Log::error('MQTT handler gagal', ['topic' => $topic, 'error' => $e->getMessage()]);
 
-            return;
+            $result = [
+                'ok' => false,
+                'outcome' => 'retry',
+                'error' => 'Kesalahan sementara di server.',
+            ];
         }
 
         if (($result['ok'] ?? false) === false) {
@@ -223,7 +245,7 @@ class MqttSubscribeCommand extends Command
     {
         $code = $this->option('arena');
         $prefix = ArenaTopics::prefix();
-        $leaves = ['start', 'laps', 'finish', 'timing', 'telemetry', 'hello'];
+        $leaves = ArenaTopics::INBOUND_LEAVES;
 
         $uuids = Arena::query()
             ->where('is_active', true)

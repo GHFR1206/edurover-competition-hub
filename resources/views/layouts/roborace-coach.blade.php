@@ -9,7 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Lilita+One&family=Nunito:wght@400;600;700;800&family=JetBrains+Mono:wght@700;800&family=Inter:wght@400;700&display=swap">
-    @vite(['resources/css/roborace/coach.css', 'resources/css/roborace/account.css'])
+    @vite(['resources/css/roborace/coach.css', 'resources/css/roborace/account.css', 'resources/js/realtime.js'])
+    @include('partials.realtime-meta')
 </head>
 <body>
 @php

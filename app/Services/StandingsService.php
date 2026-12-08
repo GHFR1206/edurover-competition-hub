@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Enums\RunStatus;
-use App\Enums\ScoreStatus;
 use App\Models\Category;
 use App\Models\Run;
 use App\Models\Score;
@@ -16,10 +15,10 @@ use Illuminate\Support\Collection;
  *
  * Two scoring modes are supported per category (`categories.scoring_mode`):
  *
- * - `jury` (default): the official value is the judges' approved score. A run
- *   is first aggregated across judges using the rulebook's
- *   `aggregation.judges` (average|best|total), then a team's attempts are
- *   aggregated using `aggregation.attempt` (best|total|average).
+ * - `jury` (default): the official value is the single voting-derived score of
+ *   a run (one `scores` row per run, computed from accepted achievement
+ *   events). The Chief Judge's override wins when present. A team's attempts
+ *   are aggregated using `aggregation.attempt` (best|total|average).
  * - `time`: the official value is the fastest arena timing (`official_time_ms`)
  *   of the team's settled runs; lower is better.
  *
@@ -28,7 +27,7 @@ use Illuminate\Support\Collection;
  */
 class StandingsService
 {
-    private const DEFAULT_AGGREGATION = ['attempt' => 'best', 'judges' => 'average'];
+    private const DEFAULT_AGGREGATION = ['attempt' => 'best'];
 
     private const DEFAULT_TIE_BREAK = ['primary_achievement', 'penalty', 'time', 'extra_run'];
 
@@ -54,7 +53,7 @@ class StandingsService
      */
     public function forCategory(Category $category): Collection
     {
-        $runs = Run::with(['team.school', 'scores.lines.scoreObject', 'laps'])
+        $runs = Run::with(['team.school', 'scores', 'achievementEvents.scoreObject', 'laps'])
             ->where('category_id', $category->id)
             ->get();
 
@@ -80,8 +79,8 @@ class StandingsService
             ->map(fn (array $row, int $i) => ['rank' => $i + 1] + $row);
     }
 
-    /** Whether any official value exists for the category (safe to show publicly). */
-    public function hasApprovedScores(Category $category): bool
+    /** Whether any computed score exists for the category (used by internal views). */
+    public function hasOfficialScores(Category $category): bool
     {
         if (($category->scoring_mode ?: 'jury') === 'time') {
             // Only a finished run has a valid official time; a DQ/DNF/no-show
@@ -93,7 +92,7 @@ class StandingsService
         }
 
         return Run::where('category_id', $category->id)
-            ->whereHas('scores', fn ($q) => $q->where('status', ScoreStatus::Approved->value))
+            ->whereHas('scores')
             ->exists();
     }
 
@@ -102,7 +101,7 @@ class StandingsService
      * leaderboard so spectators know how fresh the numbers are.
      *
      * - Published categories report the official publication time.
-     * - Otherwise the latest approved score / recorded arena time / run change.
+     * - Otherwise the latest computed score / recorded arena time / run change.
      */
     public function lastUpdatedAt(Category $category): ?Carbon
     {
@@ -119,13 +118,12 @@ class StandingsService
                 ->max('timing_recorded_at') ?? null;
         }
 
-        $approved = Score::query()
+        $updated = Score::query()
             ->whereHas('run', fn ($q) => $q->where('category_id', $category->id))
-            ->where('status', ScoreStatus::Approved->value)
-            ->max('approved_at');
+            ->max('updated_at');
 
-        return $approved
-            ? Carbon::parse($approved)
+        return $updated
+            ? Carbon::parse($updated)
             : null;
     }
 
@@ -139,7 +137,7 @@ class StandingsService
     {
         $team = $teamRuns->first()->team;
 
-        $perRun = $teamRuns->map(fn (Run $run) => $this->runValue($run, $mode, $aggregation));
+        $perRun = $teamRuns->map(fn (Run $run) => $this->runValue($run, $mode));
 
         $hasOfficial = $perRun->contains(fn (array $r) => $r['official']);
 
@@ -164,14 +162,14 @@ class StandingsService
         $lapCount = (int) $teamRuns->sum(fn (Run $run) => $run->lap_count ?? $run->laps->count());
 
         // Tie-break ingredients, computed once per team.
-        $achievements = $teamRuns->flatMap(fn (Run $run) => $run->scores)
-            ->filter(fn ($score) => $score->status === ScoreStatus::Approved)
-            ->flatMap(fn ($score) => $score->lines)
-            ->filter(fn ($line) => $line->achieved && $line->scoreObject?->type->value === 'achievement')
+        $achievements = $teamRuns
+            ->flatMap(fn (Run $run) => $run->achievementEvents)
+            ->filter(fn ($event) => $event->isAccepted()
+                && $event->scoreObject?->type->value === 'achievement')
             ->count();
 
-        $penalties = $teamRuns->flatMap(fn (Run $run) => $run->scores)
-            ->filter(fn ($score) => $score->status === ScoreStatus::Approved)
+        $penalties = $teamRuns
+            ->flatMap(fn (Run $run) => $run->scores)
             ->sum(fn ($score) => (int) $score->penalty_total);
 
         return [
@@ -192,10 +190,9 @@ class StandingsService
     /**
      * Value of a single run.
      *
-     * @param  array<string, string>  $aggregation
      * @return array{official:bool, value:int}
      */
-    private function runValue(Run $run, string $mode, array $aggregation): array
+    private function runValue(Run $run, string $mode): array
     {
         if ($mode === 'time') {
             $official = $run->status === RunStatus::Finished && $run->official_time_ms !== null;
@@ -208,21 +205,16 @@ class StandingsService
             ];
         }
 
-        $approved = $run->scores
-            ->filter(fn ($score) => $score->status === ScoreStatus::Approved)
-            ->map(fn ($score) => (int) $score->total);
+        // One score per run under the voting model: the server computes it from
+        // accepted achievement events, so there is no per-judge aggregation.
+        // The Chief Judge's override wins when present.
+        $score = $run->scores->firstWhere('source', 'voting') ?? $run->scores->first();
 
-        if ($approved->isEmpty()) {
+        if (! $score) {
             return ['official' => false, 'value' => 0];
         }
 
-        $value = match ($aggregation['judges'] ?? 'average') {
-            'best' => (int) $approved->max(),
-            'total' => (int) $approved->sum(),
-            default => (int) round($approved->avg()),
-        };
-
-        return ['official' => true, 'value' => $value];
+        return ['official' => true, 'value' => $score->effectiveTotal()];
     }
 
     /**

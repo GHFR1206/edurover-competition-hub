@@ -23,6 +23,17 @@
 
 <main class="content-zone">
     <div class="content-width page-stack">
+        @php($published = $team->category?->isPublished() ?? false)
+
+        <div class="notice {{ $published ? 'success' : 'warning' }}">
+            @if ($published)
+                Kategori ini sudah <strong>dipublikasikan</strong>. Nilai di bawah adalah hasil resmi.
+            @else
+                Nilai di bawah bersifat <strong>sementara</strong> dan hanya terlihat oleh Anda.
+                Papan peringkat publik baru tampil setelah Chief Judge mempublikasikan kategori ini.
+            @endif
+        </div>
+
         @if ($team->certificates->isNotEmpty())
             <section class="card reveal">
                 <span class="eyebrow">SERTIFIKAT</span>
@@ -46,17 +57,31 @@
                 <span class="eyebrow">{{ strtoupper($run->arena?->name ?? 'ARENA') }}</span>
                 <h2>{{ $run->arena?->name ?? 'Run' }}</h2>
                 <span class="status-badge purple">{{ $run->status->label() }}</span>
-                @foreach ($run->scores as $score)
+
+                @forelse ($run->scores as $score)
                     <div class="score-row">
                         <div>
-                            <strong>{{ $score->status->label() }}</strong>
-                            <span>Total {{ $score->total }} (subtotal {{ $score->subtotal }} − penalti {{ $score->penalty_total }})</span>
+                            <strong>Skor sementara</strong>
+                            <span>
+                                Total {{ $score->effectiveTotal() }}
+                                (subtotal {{ $score->subtotal }} − penalti {{ $score->penalty_total }})
+                                @if ($score->isOverridden())
+                                    · ditetapkan Chief Judge
+                                @endif
+                            </span>
                         </div>
                         <div>
-                            <b>{{ $score->total }}</b>
-                            <span class="status-badge {{ $score->status->value === 'approved' ? 'success' : 'warning' }}">{{ $score->status->label() }}</span>
+                            <b>{{ $score->effectiveTotal() }}</b>
+                            <span class="status-badge {{ $published ? 'success' : 'warning' }}">
+                                {{ $published ? 'Resmi' : 'Sementara' }}
+                            </span>
                         </div>
                     </div>
+
+                    @if ($score->isOverridden() && $score->override_reason)
+                        <p class="muted">Catatan Chief Judge: {{ $score->override_reason }}</p>
+                    @endif
+
                     @if ($score->lines->isNotEmpty())
                         <div class="data-list">
                             @foreach ($score->lines as $line)
@@ -70,7 +95,9 @@
                             @endforeach
                         </div>
                     @endif
-                @endforeach
+                @empty
+                    <p class="muted">Belum ada pencapaian yang diterima pada run ini.</p>
+                @endforelse
             </section>
         @empty
             <section class="card reveal"><p>Belum ada run.</p></section>

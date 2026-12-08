@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\CategoryStatus;
-use App\Enums\ScoreStatus;
 use App\Models\Category;
 use App\Models\Event;
 use App\Models\Score;
@@ -12,6 +11,7 @@ use Database\Seeders\DemoSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $this->seed(RolesAndPermissionsSeeder::class);
@@ -84,18 +84,30 @@ it('shows organiser contact details in the footer', function () {
         ->assertSee(config('nanorobotic.organizer.name'));
 });
 
-it('shows the last-updated timestamp on the leaderboard', function () {
+it('hides provisional standings until the chief publishes the category', function () {
     $this->get('/leaderboard')
         ->assertOk()
         ->assertSee('Penilaian terakhir diperbarui')
-        // Fresh demo data has no approved score yet, so the empty state shows.
-        ->assertSee('belum ada penilaian');
+        // No published category yet, so the empty state shows and the
+        // timestamp stays blank.
+        ->assertSee('belum ada penilaian')
+        ->assertSee('akan tampil setelah Chief Judge');
 
-    // Approve one score, then the real timestamp must appear.
+    // A computed score alone is not enough: it must not leak to the public.
     $score = Score::firstOrFail();
-    $score->update([
-        'status' => ScoreStatus::Approved,
-        'approved_at' => now()->subMinutes(5),
+    $score->update(['total' => 120, 'subtotal' => 120]);
+
+    $this->get('/leaderboard')
+        ->assertOk()
+        ->assertDontSee('<time datetime=', false);
+
+    // Publish the category, then the official timestamp appears.
+    $category = $score->run->category;
+    $category->update(['status' => CategoryStatus::Published]);
+    $category->publication()->create([
+        'uuid' => (string) Str::uuid(),
+        'published_at' => now()->subMinutes(5),
+        'published_by' => User::where('email', 'chief@nanorobotic.test')->firstOrFail()->id,
     ]);
 
     $this->get('/leaderboard')

@@ -58,7 +58,14 @@
                 </strong>
             </a>
         @empty
-            <p class="muted" style="color:#c9b8f0;padding:24px 0">Belum ada tim pada jenjang ini.</p>
+            @if ($category && ! $published)
+                <p class="muted" style="color:#c9b8f0;padding:24px 0">
+                    ◷ Papan peringkat {{ $activeLevel->publicLabel() }} akan tampil setelah Chief Judge
+                    mempublikasikan hasil kategori ini. Skor sementara tidak ditampilkan ke publik.
+                </p>
+            @else
+                <p class="muted" style="color:#c9b8f0;padding:24px 0">Belum ada tim pada jenjang ini.</p>
+            @endif
         @endforelse
     </main>
 

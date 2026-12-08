@@ -32,8 +32,14 @@ class LeaderboardController extends Controller
 
         $category = $event?->categories->firstWhere('level', $activeLevel);
 
-        $standings = $category ? $this->standings->forCategory($category) : collect();
         $published = $category?->isPublished() ?? false;
+
+        // A provisional total never reaches the public board: the standings
+        // stay empty until the Chief Judge publishes the category. Coaches see
+        // their own provisional score in their dashboard instead.
+        $standings = ($category && $published)
+            ? $this->standings->forCategory($category)
+            : collect();
 
         return view('public.leaderboard', [
             'event' => $event,
@@ -41,7 +47,7 @@ class LeaderboardController extends Controller
             'category' => $category,
             'standings' => $standings,
             'published' => $published,
-            'lastUpdatedAt' => $category ? $this->standings->lastUpdatedAt($category) : null,
+            'lastUpdatedAt' => ($category && $published) ? $this->standings->lastUpdatedAt($category) : null,
             'liveEvent' => $event?->id,
             'liveCategory' => $category?->id,
             'page' => 'leaderboard',

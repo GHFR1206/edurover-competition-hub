@@ -195,6 +195,12 @@ class TimingService
             if (($lap['lap_ms'] ?? 0) <= 0) {
                 throw new TimingException('Durasi lap harus lebih besar dari 0.');
             }
+
+            $lapNo = $lap['lap_no'] ?? null;
+
+            if ($lapNo !== null && ($lapNo < 1 || $lapNo > 200)) {
+                throw new TimingException('Nomor lap harus antara 1 dan 200.');
+            }
         }
     }
 

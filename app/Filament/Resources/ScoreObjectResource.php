@@ -56,6 +56,15 @@ class ScoreObjectResource extends Resource
                     ->searchable()
                     ->preload()
                     ->nullable(),
+                Forms\Components\Select::make('telemetry_attribute_id')
+                    ->label('Atribut Telemetri (pemicu robot)')
+                    ->relationship('telemetryAttribute', 'label')
+                    ->getOptionLabelFromRecordUsing(fn ($record) => "{$record->sensor}.{$record->value} · {$record->label}")
+                    ->searchable()
+                    ->preload()
+                    ->nullable()
+                    ->live()
+                    ->helperText(fn (Forms\Get $get) => self::attributeWarning($get('challenge_id'), $get('telemetry_attribute_id'))),
                 Forms\Components\TextInput::make('points_per_unit')
                     ->label('Poin per Unit')
                     ->numeric()
@@ -104,6 +113,10 @@ class ScoreObjectResource extends Resource
                     ->label('Poin')
                     ->numeric()
                     ->sortable(),
+                Tables\Columns\TextColumn::make('telemetryAttribute.label')
+                    ->label('Pemicu')
+                    ->placeholder('manual')
+                    ->searchable(),
                 Tables\Columns\IconColumn::make('requires_evidence')
                     ->label('Bukti')
                     ->boolean(),
@@ -130,6 +143,32 @@ class ScoreObjectResource extends Resource
         return parent::getEloquentQuery()->withoutGlobalScopes([
             SoftDeletingScope::class,
         ]);
+    }
+
+    /**
+     * A warning (never a block) when another object in the same challenge
+     * already uses the chosen attribute. That configuration is legal: an arena
+     * may have two checkpoint types in the same colour. The server then marks
+     * incoming events `unmapped` and a judge picks the target.
+     */
+    public static function attributeWarning(mixed $challengeId, mixed $attributeId): ?string
+    {
+        if (! $challengeId || ! $attributeId) {
+            return null;
+        }
+
+        $count = ScoreObject::query()
+            ->where('challenge_id', $challengeId)
+            ->where('telemetry_attribute_id', $attributeId)
+            ->count();
+
+        if ($count === 0) {
+            return null;
+        }
+
+        return 'Atribut ini sudah dipakai '.$count.' objek lain di tantangan yang sama. '
+            .'Itu diperbolehkan, tetapi setiap kejadian robot akan masuk status "belum dipetakan" '
+            .'dan juri harus memilih target.';
     }
 
     public static function getPages(): array

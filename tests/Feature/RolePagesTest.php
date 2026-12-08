@@ -17,9 +17,9 @@ it('renders public pages', function () {
 it('renders every role dashboard and page', function () {
     $pages = [
         'coach@nanorobotic.test' => ['/coach/dashboard', '/coach/tim', '/coach/hasil'],
-        'juri@nanorobotic.test' => ['/juri/dashboard', '/juri/tugas', '/juri/skor-saya'],
+        'juri@nanorobotic.test' => ['/juri/dashboard', '/juri/tugas', '/juri/pencapaian'],
         'operator@nanorobotic.test' => ['/operator/dashboard', '/operator/arena'],
-        'chief@nanorobotic.test' => ['/chief/dashboard', '/chief/verifikasi', '/chief/publikasi'],
+        'chief@nanorobotic.test' => ['/chief/dashboard', '/chief/pencapaian', '/chief/publikasi', '/chief/banding'],
         'eventadmin@nanorobotic.test' => [
             '/event-admin/dashboard', '/event-admin/event', '/event-admin/setup',
             '/event-admin/staff', '/event-admin/jadwal', '/event-admin/laporan',
@@ -68,7 +68,7 @@ it('renders public pages across the site', function () {
 
 it('blocks a role from another role area', function () {
     $coach = User::where('email', 'coach@nanorobotic.test')->firstOrFail();
-    $this->actingAs($coach)->get('/chief/verifikasi')->assertForbidden();
+    $this->actingAs($coach)->get('/chief/pencapaian')->assertForbidden();
 });
 
 it('renders every auth page', function () {
@@ -83,7 +83,7 @@ it('renders every auth page', function () {
 it('renders the chief judge hero header on every chief page', function () {
     $chief = User::where('email', 'chief@nanorobotic.test')->firstOrFail();
 
-    foreach (['/chief/dashboard', '/chief/verifikasi', '/chief/tinjau', '/chief/koreksi', '/chief/banding', '/chief/publikasi'] as $url) {
+    foreach (['/chief/dashboard', '/chief/pencapaian', '/chief/publikasi', '/chief/banding'] as $url) {
         $this->actingAs($chief)
             ->get($url)
             ->assertOk()

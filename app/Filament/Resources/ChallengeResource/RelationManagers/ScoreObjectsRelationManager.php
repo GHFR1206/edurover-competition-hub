@@ -42,6 +42,14 @@ class ScoreObjectsRelationManager extends RelationManager
                             ->searchable()
                             ->preload()
                             ->nullable(),
+                        Forms\Components\Select::make('telemetry_attribute_id')
+                            ->label('Atribut Telemetri (pemicu robot)')
+                            ->relationship('telemetryAttribute', 'label')
+                            ->getOptionLabelFromRecordUsing(fn ($record) => "{$record->sensor}.{$record->value} · {$record->label}")
+                            ->searchable()
+                            ->preload()
+                            ->nullable()
+                            ->helperText('Kosongkan bila objek hanya bisa ditambahkan manual oleh Chief Judge.'),
                         Forms\Components\TextInput::make('points_per_unit')
                             ->label('Poin per Unit')
                             ->numeric()
@@ -95,6 +103,9 @@ class ScoreObjectsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('max_quantity')
                     ->label('Maks')
                     ->placeholder('—'),
+                Tables\Columns\TextColumn::make('telemetryAttribute.label')
+                    ->label('Pemicu')
+                    ->placeholder('manual'),
                 Tables\Columns\IconColumn::make('requires_evidence')
                     ->label('Bukti')
                     ->boolean(),

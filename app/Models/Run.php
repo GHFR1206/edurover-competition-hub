@@ -93,4 +93,10 @@ class Run extends Model
     {
         return $this->hasMany(EvidenceFile::class);
     }
+
+    /** @return HasMany<AchievementEvent> */
+    public function achievementEvents(): HasMany
+    {
+        return $this->hasMany(AchievementEvent::class);
+    }
 }

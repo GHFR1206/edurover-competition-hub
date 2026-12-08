@@ -1,0 +1,235 @@
+<?php
+
+namespace App\Services\Achievement;
+
+use App\Enums\AchievementStatus;
+use App\Events\AchievementProposed;
+use App\Models\AchievementEvent;
+use App\Models\Arena;
+use App\Models\Run;
+use App\Models\ScoreObject;
+use App\Models\TelemetryAttribute;
+use App\Models\TelemetryEvent;
+use App\Services\Mqtt\ArenaTopics;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Turns one physical event published by a robot into an achievement event.
+ *
+ * The device only reports `sensor` + `value`; this service maps that pair to a
+ * score object of the running challenge. Nothing about colours, sensors or
+ * points is hardcoded here: the mapping is read from `telemetry_attributes`
+ * and `score_objects`, both editable by an administrator.
+ *
+ * When the pair maps to more than one object the server refuses to guess:
+ * the event is stored as `unmapped` and a judge picks the target.
+ */
+class AchievementIngestService
+{
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{outcome:string, event?:AchievementEvent, candidates?:array<int, array<string, mixed>>, message?:string}
+     */
+    public function ingest(Arena $arena, array $payload): array
+    {
+        $run = $this->resolveRun($arena, $payload['run'] ?? null);
+
+        // No live run: the event is real but cannot belong to a score. Record
+        // it for the audit trail and reject it. Retrying would loop forever
+        // because the robot's buffer would never become valid.
+        if (! $run) {
+            $this->logRejected($arena, $payload, 'Tidak ada run aktif di arena ini.');
+
+            return ['outcome' => 'rejected', 'message' => 'Tidak ada run aktif di arena ini.'];
+        }
+
+        // QoS 1 redelivery must never create a second point.
+        $exists = AchievementEvent::where('run_id', $run->id)
+            ->where('device_seq', (int) $payload['device_seq'])
+            ->exists();
+
+        if ($exists) {
+            return ['outcome' => 'ignored', 'message' => 'Kejadian ini sudah pernah diterima.'];
+        }
+
+        $sensor = (string) $payload['sensor'];
+        $value = isset($payload['value']) && $payload['value'] !== '' ? (string) $payload['value'] : null;
+        $sequence = isset($payload['seq']) ? (int) $payload['seq'] : null;
+
+        $attribute = $this->attribute($sensor, $value);
+        $candidates = $attribute ? $this->candidates($run, $attribute) : collect();
+
+        $status = AchievementStatus::Pending;
+        $object = null;
+        $reason = null;
+
+        if (! $attribute) {
+            $status = AchievementStatus::Unmapped;
+            $reason = 'Atribut ini belum ada di katalog aktif.';
+        } elseif ($candidates->isEmpty()) {
+            $status = AchievementStatus::Unmapped;
+            $reason = 'Belum ada objek skor yang memakai atribut ini.';
+        } elseif ($candidates->count() > 1) {
+            $status = AchievementStatus::Unmapped;
+            $reason = 'Lebih dari satu objek memakai atribut ini; juri memilih target.';
+        } else {
+            $object = $candidates->first();
+
+            if ($object->max_quantity !== null && $sequence !== null && $sequence > (int) $object->max_quantity) {
+                $status = AchievementStatus::Unmapped;
+                $reason = "Urutan {$sequence} melebihi batas {$object->max_quantity} instance.";
+                $object = null;
+            }
+        }
+
+        try {
+            $event = DB::transaction(function () use (
+                $run, $arena, $object, $attribute, $sensor, $value, $sequence, $payload, $status, $reason
+            ) {
+                return AchievementEvent::create([
+                    'uuid' => (string) Str::uuid(),
+                    'run_id' => $run->id,
+                    'arena_id' => $arena->id,
+                    'score_object_id' => $object?->id,
+                    'sensor' => $sensor,
+                    'value' => $value,
+                    'sequence' => $sequence,
+                    'device_seq' => (int) $payload['device_seq'],
+                    'device_id' => $this->deviceName($payload),
+                    'occurred_ms' => isset($payload['at_ms']) ? (int) $payload['at_ms'] : null,
+                    'occurred_at' => isset($payload['at_ms'])
+                        ? ($run->started_at ?? now())->copy()->addMilliseconds((int) $payload['at_ms'])
+                        : now(),
+                    'received_at' => now(),
+                    'status' => $status,
+                    'source' => 'robot',
+                    'label' => $this->label($attribute, $object, $sequence, $reason),
+                    'payload' => array_merge($payload, [
+                        'mapping' => $object?->code,
+                        'unmapped_reason' => $reason,
+                    ]),
+                ]);
+            });
+        } catch (Throwable $e) {
+            // A concurrent redelivery may have inserted the same device_seq;
+            // treat it as already received instead of failing the subscriber.
+            if (AchievementEvent::where('run_id', $run->id)
+                ->where('device_seq', (int) $payload['device_seq'])
+                ->exists()) {
+                return ['outcome' => 'ignored', 'message' => 'Kejadian ini sudah pernah diterima.'];
+            }
+
+            throw $e;
+        }
+
+        $event->load(['scoreObject', 'run.team']);
+
+        AchievementProposed::dispatch($event);
+
+        return [
+            'outcome' => 'accepted',
+            'event' => $event,
+            'candidates' => $candidates->map(fn (ScoreObject $o) => [
+                'id' => $o->id,
+                'code' => $o->code,
+                'name' => $o->name,
+                'points' => (int) $o->points_per_unit,
+            ])->values()->all(),
+        ];
+    }
+
+    private function attribute(string $sensor, ?string $value): ?TelemetryAttribute
+    {
+        return TelemetryAttribute::query()
+            ->where('sensor', $sensor)
+            ->where('is_active', true)
+            ->where(function ($query) use ($value) {
+                $value === null
+                    ? $query->whereNull('value')
+                    : $query->where('value', $value);
+            })
+            ->first();
+    }
+
+    /**
+     * Score objects of the run's challenge that use the given attribute.
+     *
+     * More than one is legal (a small arena may have two checkpoint types in
+     * the same colour); the caller marks the event `unmapped` instead of
+     * guessing.
+     *
+     * @return Collection<int, ScoreObject>
+     */
+    private function candidates(Run $run, TelemetryAttribute $attribute): Collection
+    {
+        $challenge = $run->category?->challenges()->with('scoreObjects')->first();
+
+        if (! $challenge) {
+            return collect();
+        }
+
+        return $challenge->scoreObjects
+            ->where('telemetry_attribute_id', $attribute->id)
+            ->values();
+    }
+
+    private function label(
+        ?TelemetryAttribute $attribute,
+        ?ScoreObject $object,
+        ?int $sequence,
+        ?string $reason,
+    ): string {
+        $name = $object?->name ?? $attribute?->label ?? 'Kejadian';
+
+        if ($sequence !== null) {
+            $name .= " #{$sequence}";
+        }
+
+        if ($reason !== null) {
+            $name .= ' · '.$reason;
+        }
+
+        return Str::limit($name, 120, '');
+    }
+
+    private function resolveRun(Arena $arena, mixed $uuid): ?Run
+    {
+        if (is_string($uuid) && $uuid !== '') {
+            return Run::where('uuid', $uuid)
+                ->where('arena_id', $arena->id)
+                ->first();
+        }
+
+        return ArenaTopics::currentRun($arena);
+    }
+
+    /** @param  array<string, mixed>  $payload */
+    private function deviceName(array $payload): ?string
+    {
+        $device = $payload['device'] ?? null;
+
+        return is_string($device) && $device !== '' ? Str::limit($device, 64, '') : null;
+    }
+
+    /** @param  array<string, mixed>  $payload */
+    private function logRejected(Arena $arena, array $payload, string $reason): void
+    {
+        try {
+            TelemetryEvent::create([
+                'uuid' => (string) Str::uuid(),
+                'run_id' => null,
+                'arena_id' => $arena->id,
+                'device_id' => $this->deviceName($payload),
+                'event_type' => 'achievement.rejected',
+                'payload' => ['reason' => $reason, 'payload' => $payload],
+                'occurred_at' => now(),
+                'received_at' => now(),
+            ]);
+        } catch (Throwable) {
+            // Supporting data only; never block the ack.
+        }
+    }
+}

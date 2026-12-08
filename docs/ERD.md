@@ -253,20 +253,18 @@ erDiagram
         bigint id PK
         uuid uuid UK
         bigint run_id FK
-        bigint judge_id FK
+        bigint judge_id FK "nullable: skor dihitung sistem"
         int version
         string status
+        string source "voting"
         int subtotal
         int penalty_total
         int total
+        int override_total "nullable, dipakai bila ada"
+        text override_reason
+        bigint override_by FK
+        timestamp override_at
         json ruleset_snapshot
-        timestamp submitted_at
-        timestamp approved_at
-        bigint approved_by FK
-        timestamp reopened_at
-        bigint reopened_by FK
-        text reopen_reason
-        string idempotency_key
     }
     SCORE_LINES {
         bigint id PK
@@ -280,15 +278,42 @@ erDiagram
         text notes
     }
 
-    %% ===================== APPROVAL & PUBLIKASI =====================
-    RESULT_APPROVALS {
+    %% ===================== PENCAPAIAN & PUBLIKASI =====================
+    TELEMETRY_ATTRIBUTES {
         bigint id PK
         uuid uuid UK
-        bigint score_id FK
+        string sensor "color, line, encoder, ..."
+        string value "nullable untuk sensor skalar"
+        string label
+        string unit
+        text description
+        boolean is_active
+        int position
+    }
+    ACHIEVEMENT_EVENTS {
+        bigint id PK
+        uuid uuid UK
         bigint run_id FK
-        string decision
-        text reason
+        bigint arena_id FK
+        bigint score_object_id FK "nullable bila unmapped"
+        string sensor
+        string value
+        bigint device_seq "unik per run (idempotensi)"
+        string status "unmapped|pending|accepted|rejected|tied|overridden"
+        string source "robot|manual"
+        string label
+        json payload
         bigint decided_by FK
+        timestamp decided_at
+        text override_reason
+    }
+    ACHIEVEMENT_VOTES {
+        bigint id PK
+        uuid uuid UK
+        bigint achievement_event_id FK
+        bigint judge_id FK
+        string decision "approve|reject"
+        text notes
         timestamp decided_at
     }
     APPEALS {
@@ -437,16 +462,17 @@ erDiagram
     %% --- Penilaian ---
     RUNS ||--o{ SCORES : "dinilai"
     RUNS ||--o{ EVIDENCE_FILES : "didokumentasikan"
-    RUNS ||--o{ RESULT_APPROVALS : "disetujui"
     RUNS ||--o{ APPEALS : "disengketakan"
     RUNS ||--o{ INCIDENT_REPORTS : "kejadian pada"
     RUNS ||--o{ CERTIFICATES : "berprestasi"
     RUNS ||--o{ TELEMETRY_EVENTS : "mengirim data"
 
-    USERS ||--o{ SCORES : "menilai / meng-approve"
+    USERS ||--o{ SCORES : "meng-override"
+    RUNS ||--o{ ACHIEVEMENT_EVENTS : "menghasilkan"
+    ACHIEVEMENT_EVENTS ||--o{ ACHIEVEMENT_VOTES : "divoting"
+    USERS ||--o{ ACHIEVEMENT_VOTES : "memberi suara"
     SCORES ||--o{ SCORE_LINES : "merinci"
     SCORE_OBJECTS ||--o{ SCORE_LINES : "dinilai"
-    SCORES ||--o{ RESULT_APPROVALS : "disetujui"
     SCORES ||--o{ EVIDENCE_FILES : "bukti"
     SCORE_LINES ||--o{ EVIDENCE_FILES : "bukti"
 

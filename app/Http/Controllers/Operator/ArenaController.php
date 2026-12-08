@@ -59,6 +59,33 @@ class ArenaController extends Controller
 
         $status = RunStatus::from($validated['status']);
 
+        // A re-run starts a fresh attempt: the previous attempt's stopwatch,
+        // laps and settlement must not leak into attempt 2. Without this the
+        // "first reading wins" rule silently ignores the new start.
+        if ($status === RunStatus::ReRun) {
+            $run->laps()->delete();
+            $run->forceFill([
+                'status' => $status,
+                'started_ms' => null,
+                'finished_ms' => null,
+                'official_time_ms' => null,
+                'lap_count' => null,
+                'timing_recorded_at' => null,
+                'timing_source' => null,
+                'started_at' => null,
+                'finished_at' => null,
+                'called_at' => null,
+                'duration_seconds' => null,
+                'outcome_reason' => $validated['outcome_reason'] ?? null,
+                'operator_id' => $request->user()->id,
+            ])->save();
+
+            $run->load(['team', 'arena']);
+            RunStatusChanged::dispatch($run);
+
+            return back()->with('status', "Run disiapkan ulang untuk percobaan berikutnya ({$status->label()}).");
+        }
+
         $run->status = $status;
         $run->outcome_reason = $validated['outcome_reason'] ?? null;
 

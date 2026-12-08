@@ -36,18 +36,34 @@ class StaffController extends Controller
             ->latest()
             ->get();
 
-        $panelSize = $assignments->where('role', 'judge')->count();
-        $quorum = intdiv($panelSize, 2) + 1;
+        $arenas = $event ? Arena::where('event_id', $event->id)->orderBy('name')->get() : collect();
+
+        // Panel size and quorum are per arena, not per event: each arena runs
+        // its own judge panel, and the voting service counts the judges
+        // actively assigned to that arena.
+        $panels = $arenas->mapWithKeys(function (Arena $arena) use ($assignments) {
+            $size = $assignments
+                ->where('arena_id', $arena->id)
+                ->where('role', 'judge')
+                ->where('is_active', true)
+                ->count();
+
+            return [$arena->id => [
+                'arena' => $arena,
+                'panelSize' => $size,
+                'quorum' => intdiv($size, 2) + 1,
+                'odd' => $size % 2 === 1,
+            ]];
+        });
 
         return view('event-admin.staff', [
             'event' => $event,
             'activities' => $assignments,
-            'panelSize' => $panelSize,
-            'quorum' => $quorum,
+            'panels' => $panels,
             'judges' => User::role('judge')->orderBy('name')->get(),
             'operators' => User::role('arena_operator')->orderBy('name')->get(),
             'chiefs' => User::role('chief_judge')->get(),
-            'arenas' => $event ? Arena::where('event_id', $event->id)->orderBy('name')->get() : collect(),
+            'arenas' => $arenas,
             'page' => 'staff',
         ]);
     }
@@ -75,6 +91,33 @@ class StaffController extends Controller
             422,
             'Pengguna ini tidak memiliki peran tersebut.',
         );
+
+        // A judge panel must stay odd and at most three, otherwise 2/3 majority
+        // voting has no clean quorum. Re-assigning an existing assignment is a
+        // no-op and never trips this guard.
+        if ($validated['role'] === 'judge') {
+            $alreadyAssigned = ArenaAssignment::where('arena_id', $arena->id)
+                ->where('user_id', $user->id)
+                ->where('role', 'judge')
+                ->exists();
+
+            $activeJudges = ArenaAssignment::where('arena_id', $arena->id)
+                ->where('role', 'judge')
+                ->where('is_active', true)
+                ->count();
+
+            if (! $alreadyAssigned && $activeJudges >= 3) {
+                return back()->withErrors([
+                    'user_id' => "{$arena->name} sudah memiliki {$activeJudges} juri aktif (maksimal 3).",
+                ]);
+            }
+
+            if (! $alreadyAssigned && ($activeJudges + 1) % 2 === 0) {
+                return back()->withErrors([
+                    'user_id' => 'Jumlah juri per arena harus ganjil (1 atau 3).',
+                ]);
+            }
+        }
 
         ArenaAssignment::firstOrCreate(
             [

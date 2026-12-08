@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ArenaDevice;
+use App\Services\Mqtt\ArenaTopics;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 /**
  * Broker-facing endpoints used by mosquitto-go-auth.
@@ -23,6 +26,35 @@ class MqttAuthController extends Controller
         $username = (string) $request->input('username', '');
         $password = (string) $request->input('password', '');
 
+        // Brute-force guard. The broker forwards every request from a single
+        // IP, so the key includes the username: a per-IP cap alone would
+        // throttle the whole event, while per-username only punishes one
+        // misbehaving device. A successful login clears the counter, so a
+        // legitimate device is never locked out.
+        $key = $this->throttleKey($request, $username);
+        $limit = max(1, (int) config('nanorobotic.mqtt.auth_rate_limit', 60));
+
+        if (RateLimiter::tooManyAttempts($key, $limit)) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'Terlalu banyak percobaan masuk. Coba lagi sebentar lagi.',
+            ], 429);
+        }
+
+        $response = $this->attempt($username, $password);
+
+        if ($response->getStatusCode() >= 400) {
+            RateLimiter::hit($key, 60);
+        } else {
+            RateLimiter::clear($key);
+        }
+
+        return $response;
+    }
+
+    /** Validate a hub or device credential. */
+    private function attempt(string $username, string $password): JsonResponse
+    {
         if ($this->isHub($username, $password)) {
             return response()->json(['ok' => true]);
         }
@@ -44,6 +76,11 @@ class MqttAuthController extends Controller
         $device->forceFill(['last_auth_at' => now()])->saveQuietly();
 
         return response()->json(['ok' => true]);
+    }
+
+    private function throttleKey(Request $request, string $username): string
+    {
+        return 'mqtt-auth:'.$request->ip().':'.Str::lower($username);
     }
 
     /**
@@ -100,9 +137,7 @@ class MqttAuthController extends Controller
             1, 3, 4 => $topic === $root || str_starts_with($topic, "{$root}/"),
             // Write: only the documented inbound leaves, never wildcards.
             2 => str_starts_with($topic, "{$root}/")
-                && in_array(substr($topic, strlen("{$root}/")), [
-                    'start', 'laps', 'finish', 'timing', 'telemetry', 'hello',
-                ], true),
+                && in_array(substr($topic, strlen("{$root}/")), ArenaTopics::INBOUND_LEAVES, true),
             default => false,
         };
 

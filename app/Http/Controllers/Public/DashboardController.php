@@ -48,13 +48,15 @@ class DashboardController extends Controller
                 ->get()
             : collect();
 
-        // Same rule as the landing page: prefer a category that already has
-        // approved scores so the teaser is never empty.
-        $featured = $categories->first(fn (Category $c) => $this->standings->hasApprovedScores($c))
+        // Same rule as the landing page: only a published category may show
+        // standings. A provisional total stays private to the coach.
+        $featured = $categories->first(fn (Category $c) => $c->isPublished())
             ?? $categories->firstWhere('level.value', 'smp')
             ?? $categories->first();
 
-        $featuredStandings = $featured ? $this->standings->forCategory($featured)->take(3) : collect();
+        $featuredStandings = ($featured && $featured->isPublished())
+            ? $this->standings->forCategory($featured)->take(3)
+            : collect();
 
         return view('public.dashboard', [
             'event' => $event,

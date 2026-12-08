@@ -1,19 +1,21 @@
 <?php
 
+use App\Http\Controllers\Chief\AchievementController;
 use App\Http\Controllers\Chief\AppealController;
-use App\Http\Controllers\Chief\ApprovalController;
+use App\Http\Controllers\Chief\DashboardController;
 use App\Http\Controllers\Chief\PublicationController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/dashboard', [ApprovalController::class, 'dashboard'])->name('dashboard');
-Route::get('/verifikasi', [ApprovalController::class, 'index'])->name('verification.index');
-Route::get('/tinjau', [ApprovalController::class, 'judging'])->name('judging.index');
-Route::get('/koreksi', [ApprovalController::class, 'correction'])->name('correction.index');
-Route::patch('/koreksi/{score:uuid}', [ApprovalController::class, 'correct'])->name('correction.store');
-Route::get('/verifikasi/{score:uuid}', [ApprovalController::class, 'show'])->name('verification.show');
-Route::patch('/verifikasi/{score:uuid}/setujui', [ApprovalController::class, 'approve'])->name('verification.approve');
-Route::patch('/verifikasi/{score:uuid}/tolak', [ApprovalController::class, 'reject'])->name('verification.reject');
-Route::patch('/verifikasi/{score:uuid}/buka', [ApprovalController::class, 'reopen'])->name('verification.reopen');
+Route::get('/dashboard', [DashboardController::class, 'dashboard'])->name('dashboard');
+
+// Achievement queue: settle tied/unmapped events, add manual achievements and
+// override a run total. Every action requires a reason.
+Route::get('/pencapaian', [AchievementController::class, 'index'])->name('achievements.index');
+Route::get('/pencapaian/{event:uuid}', [AchievementController::class, 'show'])->name('achievements.show');
+Route::post('/pencapaian/{event:uuid}/putus', [AchievementController::class, 'decide'])->name('achievements.decide');
+Route::post('/pencapaian/tambah', [AchievementController::class, 'storeManual'])->name('achievements.manual');
+Route::post('/run/override', [AchievementController::class, 'overrideRun'])->name('runs.override');
+
 Route::get('/publikasi', [PublicationController::class, 'index'])->name('publication.index');
 Route::post('/publikasi/{category:uuid}', [PublicationController::class, 'publish'])->name('publication.publish');
 Route::post('/publikasi/{category:uuid}/sertifikat', [PublicationController::class, 'issueCertificates'])->name('publication.certificates');

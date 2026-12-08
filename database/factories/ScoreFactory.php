@@ -5,7 +5,6 @@ namespace Database\Factories;
 use App\Enums\ScoreStatus;
 use App\Models\Run;
 use App\Models\Score;
-use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -17,29 +16,14 @@ class ScoreFactory extends Factory
     {
         return [
             'run_id' => Run::factory(),
-            'judge_id' => User::factory(),
+            // One score per run, computed by the system (not by a judge).
+            'judge_id' => null,
             'version' => 1,
             'status' => ScoreStatus::Draft,
+            'source' => 'voting',
             'subtotal' => 0,
             'penalty_total' => 0,
             'total' => 0,
         ];
-    }
-
-    public function submitted(): static
-    {
-        return $this->state(fn () => [
-            'status' => ScoreStatus::Submitted,
-            'submitted_at' => now(),
-        ]);
-    }
-
-    public function approved(): static
-    {
-        return $this->state(fn () => [
-            'status' => ScoreStatus::Approved,
-            'submitted_at' => now(),
-            'approved_at' => now(),
-        ]);
     }
 }

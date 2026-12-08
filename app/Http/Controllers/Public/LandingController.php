@@ -37,13 +37,16 @@ class LandingController extends Controller
                 ->pluck('total', 'category_id')
             : collect();
 
-        // Featured standings: the first category that already has approved scores,
-        // falling back to the middle level so the teaser is never empty.
-        $featured = $categories->first(fn (Category $c) => $this->standings->hasApprovedScores($c))
+        // Featured standings: the first *published* category, so a provisional
+        // total never leaks to the public page. Falls back to the middle level
+        // only to keep the section's layout stable; its rows stay empty.
+        $featured = $categories->first(fn (Category $c) => $c->isPublished())
             ?? $categories->firstWhere('level.value', 'smp')
             ?? $categories->first();
 
-        $featuredStandings = $featured ? $this->standings->forCategory($featured)->take(3) : collect();
+        $featuredStandings = ($featured && $featured->isPublished())
+            ? $this->standings->forCategory($featured)->take(3)
+            : collect();
 
         return view('public.landing', [
             'event' => $event,

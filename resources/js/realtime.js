@@ -70,8 +70,53 @@ export function watchArena() {
     echo.private(`arena.${arenaId}`).listen('.run.status', () => window.location.reload());
 }
 
+/**
+ * Subscribe to every arena the current user staffs.
+ *
+ * Judges use this for the voting queue: a new physical event or a status
+ * change reloads the page, so the server-rendered queue stays authoritative
+ * (no client-side state to drift). No sound, per the product decision.
+ */
+export function watchArenas() {
+    const echo = window.Echo;
+    const raw = document.querySelector('meta[name="live-arenas"]')?.content;
+
+    if (!echo || !raw) {
+        return;
+    }
+
+    for (const arenaId of raw.split(',').map((id) => id.trim()).filter(Boolean)) {
+        const channel = echo.private(`arena.${arenaId}`);
+
+        channel.listen('.achievement.proposed', () => window.location.reload());
+        channel.listen('.achievement.decided', () => window.location.reload());
+        channel.listen('.run.status', () => window.location.reload());
+        channel.listen('.score.provisional', () => window.location.reload());
+    }
+}
+
+/**
+ * Subscribe to a private team channel.
+ *
+ * A coach follows their own team's provisional score here; it is never shown
+ * on the public board. The server-rendered page is the source of truth, so a
+ * new total simply reloads it.
+ */
+export function watchTeam() {
+    const echo = window.Echo;
+    const teamId = document.querySelector('meta[name="live-team"]')?.content;
+
+    if (!echo || !teamId) {
+        return;
+    }
+
+    echo.private(`team.${teamId}`).listen('.score.provisional', () => window.location.reload());
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     initRealtime();
     watchStandings();
     watchArena();
+    watchArenas();
+    watchTeam();
 });

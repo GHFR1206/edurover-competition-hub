@@ -23,6 +23,8 @@ merangkum kontrak topik dan memberi sketch yang siap dipakai.
 | `arena/{arena}/finish` | robot → server | `{"run":"<uuid>","finished_ms":55210}` |
 | `arena/{arena}/timing` | robot → server | `{"started_ms":0,"laps":[…],"finished_ms":55210}` |
 | `arena/{arena}/telemetry` | robot → server | `{"event":"battery","metrics":{"volt":7.4}}` |
+| `arena/{arena}/event` | robot → server | `{"sensor":"color","value":"purple","seq":1,"device_seq":42}` |
+| `arena/{arena}/hello` | robot → server | *(payload boleh kosong)* — minta `current-run` |
 | `arena/{arena}/ack` | server → robot | `{"ok":true,"outcome":"accepted","run_id":"…"}` |
 
 `{arena}` adalah **UUID arena**, bukan kode arena. Kode hanya unik di dalam satu event,
@@ -159,6 +161,107 @@ void loop() {
 
 Karena server idempotent, mengirim ulang entri yang sebenarnya sudah tersimpan tidak berbahaya.
 
+## Pencapaian fisik (`arena/{arena}/event`)
+
+Robot **hanya melaporkan kejadian fisik**, bukan kode skor atau poin. Server yang memetakan
+pasangan `(sensor, value)` ke objek skor milik tantangan yang sedang berjalan, lalu juri
+memutuskan lewat voting. Karena itu firmware tidak perlu tahu warna mana yang berapa poin,
+dan panitia bisa mengubah poin di panel tanpa mem-flash ulang robot.
+
+### Payload
+
+| Field | Wajib | Tipe | Keterangan |
+|---|---|---|---|
+| `sensor` | ✅ | string ≤ 32 | Nama sensor, mis. `color`, `line`, `encoder`. |
+| `value` | ⬜ | string ≤ 32 | Nilai diskrit, mis. `purple`. Kosongkan untuk sensor tanpa nilai. |
+| `device_seq` | ✅ | integer | Nomor urut **monoton** dari perangkat. Server memakainya untuk menolak duplikat (QoS 1). |
+| `seq` | ⬜ | integer 1–255 | Urutan instance (mis. checkpoint ke-2). Dipakai untuk batas `max_quantity`. |
+| `run` | ⬜ | string | UUID run; boleh dihilangkan, server memakai run aktif di arena. |
+| `at_ms` | ⬜ | integer | Milidetik sejak start run (untuk audit waktu kejadian). |
+| `device` | ⬜ | string ≤ 64 | Nama perangkat untuk log. |
+
+`device_seq` **wajib naik** setiap kejadian. Kalau perangkat reboot dan mengulang nomor lama,
+server menganggapnya duplikat dan membalas `ignored` — jadi simpan penghitung di NVS, bukan RAM.
+
+### Contoh
+
+```json
+// Objek ungu terangkat gripper
+{"sensor":"color","value":"purple","seq":1,"device_seq":42}
+
+// Garis hitam terdeteksi (sensor tanpa nilai diskrit)
+{"sensor":"line","device_seq":43}
+
+// Checkpoint kuning kedua
+{"sensor":"color","value":"yellow","seq":2,"device_seq":44}
+```
+
+### Ack
+
+| `outcome` | Arti | Tindakan robot |
+|---|---|---|
+| `accepted` | Tersimpan, menunggu voting juri. | Hapus dari buffer. |
+| `ignored` | `device_seq` sudah pernah diterima. | Hapus dari buffer (aman). |
+| `rejected` | Tidak ada run aktif atau payload tidak valid. | Hapus; **jangan** diulang. |
+| `retry` | Gagal sementara (mis. database sibuk). | Ulangi nanti. |
+
+Ack `accepted` juga membawa `event_id`, `status` (`pending` atau `unmapped`), `label`, dan
+`candidates` (objek yang mungkin cocok bila `unmapped`). Robot tidak perlu membaca ini;
+informasinya untuk operator yang memantau log.
+
+### Yang perlu diketahui firmware
+
+- **Jangan kirim poin.** Poin diatur panitia di panel; firmware hanya menyebut apa yang dilihat sensor.
+- **Nama sensor harus ada di katalog.** Admin menambah/menonaktifkan atribut di
+  *Panel → Kompetisi → Atribut Telemetri*. Sensor nonaktif akan ditolak sebagai `unmapped`.
+- **Boleh ambigu.** Bila satu atribut dipakai dua objek, server menandai `unmapped` dan juri
+  memilih target. Itu bukan error firmware.
+- **Satu `device_seq` = satu kejadian.** Kirim ulang dengan nomor yang sama sampai dapat
+  `accepted`/`ignored`/`rejected`; jangan pakai nomor baru untuk pengulangan.
+
+### Contoh PubSubClient
+
+```cpp
+// Penghitung tahan reboot: simpan di NVS (Preferences), bukan variabel RAM.
+#include <Preferences.h>
+Preferences prefs;
+uint64_t deviceSeq = 0;
+
+void setupSeq() {
+  prefs.begin("arena", false);
+  deviceSeq = prefs.getULong64("seq", 0);
+}
+
+uint64_t nextSeq() {
+  deviceSeq++;
+  prefs.putULong64("seq", deviceSeq);
+  return deviceSeq;
+}
+
+// Kirim satu kejadian fisik; QoS 1, ulangi sampai server meng-ack.
+bool publishEvent(const char* sensor, const char* value, int seq) {
+  String json = String("{\"sensor\":\"") + sensor + "\"";
+  if (value && value[0]) json += String(",\"value\":\"") + value + "\"";
+  if (seq > 0)           json += String(",\"seq\":") + seq;
+  json += String(",\"device_seq\":") + String(nextSeq()) + "}";
+
+  for (int attempt = 0; attempt < 5; attempt++) {
+    if (mqtt.publish(topic("event").c_str(), json.c_str(), false)) {
+      mqtt.loop();
+      delay(150);
+      return true;
+    }
+    ensureMqtt();
+  }
+  return false;
+}
+
+// Contoh di loop(): sensor warna mendeteksi objek ungu
+if (colorSensor.sees(PURPLE)) {
+  publishEvent("color", "purple", 1);
+}
+```
+
 ## Uji tanpa robot
 
 ```bash
@@ -166,6 +269,11 @@ Karena server idempotent, mengirim ulang entri yang sebenarnya sudah tersimpan t
 docker run --rm --network <project>_nanorobotic eclipse-mosquitto:2 \
   mosquitto_pub -h mqtt -p 1883 -u arena-1 -P 'PASSWORD' -q 1 \
   -t arena/ARENA_UUID/start -m '{"started_ms":0}'
+
+# Kejadian fisik: objek ungu terangkat
+docker run --rm --network <project>_nanorobotic eclipse-mosquitto:2 \
+  mosquitto_pub -h mqtt -p 1883 -u arena-1 -P 'PASSWORD' -q 1 \
+  -t arena/ARENA_UUID/event -m '{"sensor":"color","value":"purple","seq":1,"device_seq":1}'
 ```
 
 Pantau log subscriber:
