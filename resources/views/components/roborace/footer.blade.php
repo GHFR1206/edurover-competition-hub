@@ -4,6 +4,11 @@
 --}}
 @php
     $organizer = config('nanorobotic.organizer');
+
+    // `tel:` and `wa.me` both expect an international number. The committee
+    // stores the local Indonesian form (08…), so convert it once here.
+    $dial = preg_replace('/[^0-9+]/', '', $organizer['whatsapp']);
+    $intl = str_starts_with($dial, '0') ? '+62'.substr($dial, 1) : $dial;
 @endphp
 <footer class="site-footer">
     <div class="footer-main">
@@ -28,7 +33,10 @@
                 </li>
                 <li>
                     <span class="footer-label">Telepon / WhatsApp</span>
-                    <a href="tel:{{ preg_replace('/[^0-9+]/', '', $organizer['whatsapp']) }}">{{ $organizer['phone'] }}</a>
+                    <span class="footer-contact-links">
+                        <a href="tel:{{ $intl }}">{{ $organizer['phone'] }}</a>
+                        <a href="https://wa.me/{{ preg_replace('/[^0-9]/', '', $intl) }}" rel="noopener" target="_blank">WhatsApp</a>
+                    </span>
                 </li>
                 <li>
                     <span class="footer-label">Sekretariat</span>

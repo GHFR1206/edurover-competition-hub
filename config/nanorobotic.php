@@ -11,10 +11,10 @@ return [
     */
     'organizer' => [
         'name' => env('ORGANIZER_NAME', 'NanoRobotic Indonesia'),
-        'email' => env('ORGANIZER_EMAIL', 'halo@nanorobotic.id'),
-        'phone' => env('ORGANIZER_PHONE', '+62 812-3456-7890'),
-        'whatsapp' => env('ORGANIZER_WHATSAPP', '+62 812-3456-7890'),
-        'address' => env('ORGANIZER_ADDRESS', 'Gedung Inovasi Robotika, Jl. Pendidikan No. 21, Jakarta'),
+        'email' => env('ORGANIZER_EMAIL', 'nano.idrobotic@gmail.com'),
+        'phone' => env('ORGANIZER_PHONE', '087790005689'),
+        'whatsapp' => env('ORGANIZER_WHATSAPP', '087790005689'),
+        'address' => env('ORGANIZER_ADDRESS', 'Jl. Permata Cimanggu No.3 Blok A, RT.008/RW.007, Kedungbadak, Tanah Sareal, Kota Bogor, Jawa Barat 16164'),
         'hours' => env('ORGANIZER_HOURS', 'Senin–Jumat, 09.00–17.00 WIB'),
     ],
 
