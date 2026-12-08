@@ -1,30 +1,24 @@
 <?php
 
-use App\Http\Controllers\Api\ArenaTimingController;
+use App\Http\Controllers\Api\MqttAuthController;
 use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| Arena device API (v1)
+| Broker API
 |--------------------------------------------------------------------------
-| Authenticated with a Sanctum bearer token that belongs to the arena's
-| service account and carries the `arena:timing` ability. There is no
-| session, no CSRF and no human user involved.
+| Machine-to-machine only. The Mosquitto broker calls these endpoints through
+| the mosquitto-go-auth plugin to authenticate ESP32 timing devices and to
+| authorise their topics. Nothing here is used by a browser.
 |
-| Every endpoint is throttled; timing payloads are idempotent so a device
-| that retries after a network drop never corrupts an official result.
+| Timing data itself never travels over HTTP -- devices publish it to the
+| broker. Every broker request arrives from the same IP, so per-IP throttling
+| would cap the whole event; `mqtt.broker` restricts the endpoints to the
+| broker's address instead (set `MQTT_AUTH_ALLOWED_IPS` when exposed).
 */
 
-Route::prefix('v1')->middleware(['auth:sanctum', 'arena.device', 'throttle:120,1'])->group(function () {
-    // Which run is currently expected on this arena.
-    Route::get('/arena/current-run', [ArenaTimingController::class, 'currentRun']);
-
-    // Start / finish / laps for one run.
-    Route::post('/runs/{run:uuid}/start', [ArenaTimingController::class, 'start']);
-    Route::post('/runs/{run:uuid}/laps', [ArenaTimingController::class, 'laps']);
-    Route::post('/runs/{run:uuid}/finish', [ArenaTimingController::class, 'finish']);
-    Route::post('/runs/{run:uuid}/timing', [ArenaTimingController::class, 'timing']);
-
-    // Read back what the server stored (useful for device reconciliation).
-    Route::get('/runs/{run:uuid}/timing', [ArenaTimingController::class, 'show']);
+Route::middleware('mqtt.broker')->prefix('mqtt')->group(function () {
+    Route::post('/auth', [MqttAuthController::class, 'authenticate']);
+    Route::post('/superuser', [MqttAuthController::class, 'superuser']);
+    Route::post('/acl', [MqttAuthController::class, 'acl']);
 });

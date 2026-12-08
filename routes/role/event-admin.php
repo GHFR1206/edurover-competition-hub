@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\EventAdmin\ArenaTokenController;
+use App\Http\Controllers\EventAdmin\ArenaDeviceController;
 use App\Http\Controllers\EventAdmin\DashboardController;
 use App\Http\Controllers\EventAdmin\EventController;
 use App\Http\Controllers\EventAdmin\ReportController;
@@ -24,9 +24,9 @@ Route::get('/jadwal', [ScheduleController::class, 'index'])->name('schedule.inde
 Route::post('/jadwal', [ScheduleController::class, 'store'])->name('schedule.store');
 Route::patch('/jadwal/{run:uuid}', [ScheduleController::class, 'update'])->name('schedule.update');
 Route::delete('/jadwal/{run:uuid}', [ScheduleController::class, 'destroy'])->name('schedule.destroy');
-Route::get('/token-arena', [ArenaTokenController::class, 'index'])->name('tokens.index');
-Route::post('/token-arena/{arena:uuid}', [ArenaTokenController::class, 'store'])->name('tokens.store');
-Route::delete('/token-arena/{arena:uuid}', [ArenaTokenController::class, 'destroy'])->name('tokens.destroy');
+Route::get('/perangkat-arena', [ArenaDeviceController::class, 'index'])->name('devices.index');
+Route::post('/perangkat-arena/{arena:uuid}', [ArenaDeviceController::class, 'store'])->name('devices.store');
+Route::delete('/perangkat-arena/{arena:uuid}', [ArenaDeviceController::class, 'destroy'])->name('devices.destroy');
 Route::get('/laporan', [ReportController::class, 'index'])->name('reports.index');
 Route::get('/laporan/ekspor/klasemen', [ReportController::class, 'exportStandings'])->name('reports.export.standings');
 Route::get('/laporan/ekspor/partisipasi', [ReportController::class, 'exportParticipation'])->name('reports.export.participation');

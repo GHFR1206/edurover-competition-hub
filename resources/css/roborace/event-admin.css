@@ -811,8 +811,8 @@ footer small {
   font: 600 12px "Nunito", sans-serif;
 }
 
-/* Arena device tokens: the plain token is shown once, so it must be easy to
-   select and copy on both desktop and phone. */
+/* Arena device credentials: the password is shown once, so it must be easy
+   to select and copy on both desktop and phone. */
 .token-once {
   border: 3px solid #f5d23c;
 }
@@ -838,10 +838,75 @@ footer small {
 .token-value + .actions {
   align-items: center;
 }
+
+.credential-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 4px 0 16px;
+}
+.credential-grid .token-value {
+  padding: 12px 14px;
+}
+.credential-label {
+  display: block;
+  margin-bottom: 6px;
+  color: #6e7090;
+  font: 800 11px "Nunito", sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.credential-grid .token-value code {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* MQTT topic reference on the device page. */
+.topic-table {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 20px;
+}
+.topic-row {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: baseline;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #f6f7fc;
+}
+.topic-row code {
+  font: 700 12px "JetBrains Mono", ui-monospace, monospace;
+  color: #1b1c3a;
+  word-break: break-all;
+}
+.topic-row span {
+  color: #6e7090;
+  font: 600 12px/1.5 "Nunito", sans-serif;
+}
+.topic-row span code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: #e8eaf6;
+  font-size: 11px;
+}
+.card h3 {
+  margin: 20px 0 8px;
+  font: 700 16px "Fredoka", sans-serif;
+  color: #1b1c3a;
+}
 @media (max-width: 760px) {
   .token-value {
     font-size: 12px;
     padding: 14px;
+  }
+  .credential-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .topic-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
   }
   .row-actions form {
     flex: 1 1 auto;

@@ -45,6 +45,12 @@ Akses:
 - App/publik: http://localhost:8010
 - Panel staff (Filament): http://localhost:8010/admin
 - Reverb WebSocket: ws://localhost:8090
+- MQTT broker (perangkat arena): `localhost:1883`
+
+Service MQTT (`mqtt` + `mqtt-subscriber`) ikut naik lewat `docker compose up`. Bila port 1883
+sudah dipakai broker lain di mesin Anda, ubah `MQTT_TCP_PORT` di `.env` (mis. `1884`). Untuk
+perangkat ESP32 di jaringan lain, isi `MQTT_PUBLIC_HOST` dengan IP mesin ini agar halaman
+*Perangkat Arena* menampilkan alamat yang benar.
 
 ### Akun demo (password semua: `password`)
 
@@ -132,41 +138,68 @@ Keluar) di kanan navbar.
 | Peran | Aksi |
 |---|---|
 | Coach | Daftarkan tim + anggota (`/coach/tim/baru`), tambah/hapus anggota, ajukan verifikasi dengan consent, ajukan banding |
-| Event Admin | Buat event & maju tahap, atur status kategori (sampai *semua run selesai*), pilih mode penilaian kategori (juri/waktu), tugaskan/nonaktifkan operator & juri per arena, terbitkan/putar/cabut token perangkat arena, jadwalkan/ubah/batalkan sesi run |
+| Event Admin | Buat event & maju tahap, atur status kategori (sampai *semua run selesai*), pilih mode penilaian kategori (juri/waktu), tugaskan/nonaktifkan operator & juri per arena, terbitkan/putar/cabut kredensial perangkat arena (MQTT), jadwalkan/ubah/batalkan sesi run |
 | Super Admin | Verifikasi registrasi, undang pengguna, ubah peran (termasuk promosi ke Coach + sekolah), aktif/nonaktifkan akun, pengaturan platform |
 | Chief Judge | Tinjau/approve/reject/reopen skor, koreksi resmi skor beku, selesaikan banding, publikasi per kategori, terbitkan sertifikat |
 
 Publishing kategori sengaja hanya bisa dilakukan Chief Judge; Event Admin dibatasi sampai status
 *Semua Run Selesai* agar hasil tidak terbit sebelum disahkan.
 
-## API waktu arena (v1)
+## MQTT waktu arena
 
-Perangkat arena (timer/robot) mengirim **start, lap, dan finish** lewat API ber-token. Token
-dikelola per arena oleh Event Admin di `/event-admin/token-arena`.
+Perangkat arena (**ESP32**) mengirim **start, lap, finish, dan telemetri** lewat **MQTT**.
+Tidak ada HTTP untuk perangkat: broker yang memverifikasi kredensial dan mengizinkan topik,
+lalu subscriber di aplikasi yang menyimpan waktu resmi.
 
-| Endpoint | Kegunaan |
-|---|---|
-| `GET /api/v1/arena/current-run` | Run yang sedang/akan berjalan di arena pemilik token |
-| `POST /api/v1/runs/{uuid}/start` | Sinyal start (`started_ms`, default 0) |
-| `POST /api/v1/runs/{uuid}/laps` | Satu atau banyak split (`laps[][lap_no]`, `laps[][lap_ms]`) |
-| `POST /api/v1/runs/{uuid}/finish` | Sinyal finish (`finished_ms` = total waktu tempuh) |
-| `POST /api/v1/runs/{uuid}/timing` | Payload gabungan start + lap + finish |
-| `GET /api/v1/runs/{uuid}/timing` | Baca ulang waktu tersimpan (rekonsiliasi perangkat) |
+### Komponen
 
-Aturan yang berlaku:
+| Komponen | Container | Port | Peran |
+|---|---|---|---|
+| Mosquitto + mosquitto-go-auth | `nanorobotic_mqtt` | `1883` | Broker; tanya auth/ACL ke aplikasi |
+| Subscriber | `nanorobotic_mqtt_subscriber` | — | `php artisan mqtt:subscribe`, menyimpan waktu |
+| Aplikasi | `nanorobotic_app` | `8010` | Menerbitkan `/api/mqtt/{auth,acl,superuser}` untuk broker |
 
-- **Autentikasi**: `Authorization: Bearer <token>` (Sanctum). Token milik akun layanan arena,
-  hanya berizin `arena:timing`, dan hanya bisa menyentuh run di arena pemiliknya. Rotasi token
-  langsung membatalkan token lama; pencabutan berlaku seketika.
+Kredensial per arena dikelola Event Admin di `/event-admin/perangkat-arena`. Satu arena punya
+satu kredensial aktif; memutar kredensial langsung menolak yang lama, dan mencabutnya menghentikan
+perangkat pada koneksi berikutnya. Hanya **hash** password yang disimpan.
+
+### Topik
+
+Semua topik berawalan `arena/{uuid_arena}/`. Perangkat hanya bisa publish ke topik masuk
+miliknya sendiri dan subscribe ke seluruh subtree areanya.
+
+> Segmen topik memakai **UUID arena**, bukan kode arena: kode hanya unik di dalam satu event,
+> sedangkan topik MQTT berlaku global. UUID tertera di halaman *Perangkat Arena*.
+
+| Topik | Arah | Payload |
+|---|---|---|
+| `arena/{arena}/start` | perangkat → server | `{"run":"UUID","started_ms":0}` |
+| `arena/{arena}/laps` | perangkat → server | `{"laps":[{"lap_no":1,"lap_ms":18450}]}` |
+| `arena/{arena}/finish` | perangkat → server | `{"finished_ms":55210}` |
+| `arena/{arena}/timing` | perangkat → server | gabungan start + lap + finish |
+| `arena/{arena}/telemetry` | perangkat → server | `{"event":"battery","metrics":{...}}` (di balik `FEATURE_TELEMETRY`) |
+| `arena/{arena}/current-run` | server → perangkat | **retained**; run yang harus diwaktu sekarang |
+| `arena/{arena}/ack` | server → perangkat | `{"ok":true,"outcome":"accepted","run_id":"…"}` |
+
+`run` boleh dihilangkan bila arena hanya punya satu run aktif; server memakai run berjalan
+berikutnya. `outcome` pada ack: `accepted`, `rejected` (jangan diulang), `retry` (ulangi nanti),
+`ignored` (fitur mati/topik tak dikenal).
+
+### Aturan yang berlaku
+
+- **Autentikasi**: username/password per arena, diverifikasi broker lewat `/api/mqtt/auth`.
+  Kredensial hanya berlaku untuk satu arena; arena nonaktif ditolak.
 - **Satuan**: semua waktu **milidetik sejak start run** (monoton), bukan jam dinding. Selisih jam
   perangkat vs server tidak mempengaruhi hasil.
+- **QoS 1** untuk sinyal waktu; broker mengulang sampai di-ack. Handler idempotent, jadi
+  pengulangan aman.
 - **Idempotent**: bacaan pertama yang disimpan; lap di-upsert berdasarkan `lap_no`, jadi perangkat
-  yang mengulang kiriman setelah putus jaringan tidak merusak hasil. Respons memuat `first_seen`.
-- **Rate limit**: 120 permintaan/menit per token.
+  yang mengulang kiriman setelah putus jaringan tidak merusak hasil.
 - **Efek**: `official_time_ms`, `lap_count`, `duration_seconds` terisi; run otomatis menjadi
   `running` saat start dan `finished` saat finish. Status `dq`/`no_show` tidak pernah ditimpa.
-- **Telemetri mentah** tetap di balik `FEATURE_TELEMETRY` (default OFF). Waktu resmi tetap dicatat
-  walau flag telemetri mati.
+- **Telemetri** tidak pernah masuk skor dan hanya disimpan bila `FEATURE_TELEMETRY=true`.
+
+Contoh sketch ESP32 (PubSubClient) ada di [`docs/ESP32-MQTT.md`](docs/ESP32-MQTT.md).
 
 ### Mode penilaian kategori
 

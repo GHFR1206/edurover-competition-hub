@@ -1,6 +1,7 @@
 <?php
 
 return [
+
     /*
     |--------------------------------------------------------------------------
     | Organiser contact details
@@ -19,10 +20,75 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Telemetry ingestion
+    | MQTT broker (arena devices)
     |--------------------------------------------------------------------------
-    | When disabled (default), the EduRover telemetry endpoint rejects all
-    | ingest attempts. Telemetry never contributes to official scores.
+    | ESP32 timing devices talk to the site over MQTT only -- there is no HTTP
+    | API for devices. The broker authenticates every client through
+    | `/api/mqtt/auth`, backed by the `arena_devices` table, so a key can be
+    | issued or revoked per arena from the web UI.
+    |
+    | `enabled` gates the web subscriber. When it is off (default in tests)
+    | nothing connects to the broker, but `MqttMessageHandler` can still be
+    | called directly.
+    */
+    'mqtt' => [
+        'enabled' => (bool) env('MQTT_ENABLED', false),
+
+        'host' => env('MQTT_HOST', 'mqtt'),
+
+        'port' => (int) env('MQTT_PORT', 1883),
+
+        'client_id' => env('MQTT_CLIENT_ID', 'nanorobotic-hub'),
+
+        /*
+        | Broker account used by the hub itself (subscriber + publisher). It is
+        | the only identity allowed to read every arena; devices get their own
+        | per-arena credential from the web UI.
+        */
+        'username' => env('MQTT_USERNAME', 'hub'),
+        'password' => env('MQTT_PASSWORD', ''),
+
+        /*
+        | Topic namespace. A device may only publish below
+        | `arena/{arena-uuid}/...` and read `arena/{arena-uuid}/#`, so the
+        | prefix plus the UUID is the isolation boundary.
+        */
+        'topic_prefix' => env('MQTT_TOPIC_PREFIX', 'arena'),
+
+        'qos' => 1,
+
+        /*
+        | Long-running subscriber resilience: reconnect backoff.
+        */
+        'reconnect_seconds' => (int) env('MQTT_RECONNECT_SECONDS', 5),
+
+        'keepalive_seconds' => (int) env('MQTT_KEEPALIVE_SECONDS', 30),
+
+        /*
+        | A publish happens inside a web request (run status change), so a
+        | broker outage must fail fast instead of delaying the operator.
+        */
+        'publish_timeout' => (float) env('MQTT_PUBLISH_TIMEOUT', 1.0),
+
+        /*
+        | Address and port an ESP32 should use. Shown on the arena device page
+        | so the operator can copy the exact settings into the sketch.
+        */
+        'public_host' => env('MQTT_PUBLIC_HOST', 'localhost'),
+        'public_port' => (int) env('MQTT_PUBLIC_PORT', env('MQTT_TCP_PORT', 1883)),
+
+        /** Addresses allowed to call `/api/mqtt/*` (the broker's IP by default). */
+        'auth_allowed_ips' => array_values(array_filter(
+            array_map('trim', explode(',', (string) env('MQTT_AUTH_ALLOWED_IPS', ''))),
+        )),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Telemetry (supporting data only)
+    |--------------------------------------------------------------------------
+    | When disabled (default), `arena/{uuid}/telemetry` is acknowledged but
+    | nothing is stored. Telemetry never contributes to official scores.
     */
     'telemetry_enabled' => (bool) env('FEATURE_TELEMETRY', false),
 

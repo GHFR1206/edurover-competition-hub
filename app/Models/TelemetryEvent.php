@@ -18,7 +18,7 @@ class TelemetryEvent extends Model
     use HasFactory, HasUuid;
 
     protected $fillable = [
-        'uuid', 'run_id', 'device_id', 'event_type', 'payload',
+        'uuid', 'run_id', 'arena_id', 'device_id', 'event_type', 'payload',
         'occurred_at', 'received_at',
     ];
 
