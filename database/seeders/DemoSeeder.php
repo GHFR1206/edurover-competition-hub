@@ -188,8 +188,9 @@ class DemoSeeder extends Seeder
         $names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel',
             'India', 'Juliet', 'Kilo', 'Lima', 'Mike', 'November', 'Oscar', 'Papa'];
 
-        // The demo coach's school owns the first two teams of every category so a
+        // The demo coach's school owns the first team of every category so a
         // coach login has visible data. Remaining teams belong to other schools.
+        // One team per category per school mirrors the registration rule.
         $coachSchool = School::firstOrCreate(
             ['npsn' => '10000001'],
             ['name' => 'Sekolah Demo NanoRobotic', 'level' => $category->level, 'city' => 'Jakarta'],
@@ -203,7 +204,7 @@ class DemoSeeder extends Seeder
         for ($i = 0; $i < $count; $i++) {
             $name = $names[$i % count($names)].' '.$category->level->label().' '.($i + 1);
 
-            $school = $i < 2
+            $school = $i < 1
                 ? $coachSchool
                 : School::factory()->create(['level' => $category->level]);
 

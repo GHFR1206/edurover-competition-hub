@@ -25,9 +25,15 @@
     <div class="content-width page-stack">
         @if ($categories->isEmpty())
             <section class="card reveal">
-                <span class="eyebrow">PENDAFTARAN DITUTUP</span>
-                <h2>Belum ada kategori yang membuka pendaftaran</h2>
-                <p>Pendaftaran tim dibuka saat panitia menyiapkan kategori lomba. Silakan cek kembali nanti.</p>
+                @if ($alreadyEnteredAll)
+                    <span class="eyebrow">SEMUA JENJANG SUDAH TERISI</span>
+                    <h2>Sekolah Anda sudah punya tim di setiap kategori</h2>
+                    <p>Satu sekolah hanya boleh mendaftarkan satu tim per jenjang. Tim yang sudah ada dapat Anda kelola di halaman Tim Saya.</p>
+                @else
+                    <span class="eyebrow">PENDAFTARAN DITUTUP</span>
+                    <h2>Belum ada kategori yang membuka pendaftaran</h2>
+                    <p>Pendaftaran tim dibuka saat panitia menyiapkan kategori lomba. Silakan cek kembali nanti.</p>
+                @endif
                 <div class="actions">
                     <a class="button secondary" href="{{ route('coach.teams.index') }}">← Kembali ke tim saya</a>
                 </div>
@@ -61,6 +67,10 @@
                             <input type="text" name="short_name" value="{{ old('short_name') }}" maxlength="10"
                                    placeholder="GRD">
                         </label>
+                    </div>
+                    <div class="notice warning">
+                        Satu sekolah hanya boleh mendaftarkan <strong>satu tim per jenjang</strong>.
+                        Kategori yang sudah punya tim dari sekolah Anda tidak muncul di daftar ini.
                     </div>
                 </section>
 

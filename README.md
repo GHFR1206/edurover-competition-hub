@@ -33,7 +33,10 @@ docker compose exec app php artisan key:generate
 # 4. Migrasi + seed demo
 docker compose exec app php artisan migrate:fresh --seed
 
-# 5. Build aset front-end (dijalankan lewat kontainer node)
+# 5. Symlink penyimpanan publik (dipakai foto profil)
+docker compose exec app php artisan storage:link
+
+# 6. Build aset front-end (dijalankan lewat kontainer node)
 docker run --rm -v "$PWD":/app -w /app node:24-alpine sh -c "npm install && npm run build"
 ```
 
@@ -59,6 +62,11 @@ Akses:
 > diarahkan ke dasbor coach. Coach dapat membuat tim + anggota sendiri di `/coach/tim/baru`,
 > mengajukan verifikasi, dan memantau statusnya. Akun **Publik** (penonton) mendapat dasbor sendiri
 > di `/publik/dasbor`.
+>
+> **Satu sekolah = satu tim per jenjang.** Sekolah boleh mengirim tim di SD, SMP, dan SMA sekaligus,
+> tetapi maksimal satu tim di tiap jenjang. Kategori yang sudah punya tim dari sekolah tersebut tidak
+> muncul lagi di form pendaftaran, dan server menolak tim kedua di kategori yang sama. Aturan ini
+> juga tertulis di `/panduan` dan `/faq`.
 
 ## Perintah harian
 

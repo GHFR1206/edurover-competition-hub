@@ -12,6 +12,37 @@
         mascot="dc500.png" />
 
     <main class="wide-main">
+        @if ($event)
+            <article class="card event-summary reveal">
+                <span class="eyebrow">EVENT BERJALAN</span>
+                <h2>{{ $event->name }}</h2>
+                <p>{{ $event->description ?? 'Kompetisi robotika EduRover untuk jenjang SD, SMP, dan SMA.' }}</p>
+                <div class="event-meta">
+                    <div>
+                        <small>Tanggal</small>
+                        <strong>
+                            {{ $event->starts_at?->translatedFormat('d M Y') ?? 'TBA' }}
+                            @if ($event->ends_at && $event->ends_at->ne($event->starts_at))
+                                – {{ $event->ends_at->translatedFormat('d M Y') }}
+                            @endif
+                        </strong>
+                    </div>
+                    <div>
+                        <small>Lokasi</small>
+                        <strong>{{ $event->venue ?? 'Akan diumumkan' }}</strong>
+                    </div>
+                    <div>
+                        <small>Estimasi durasi</small>
+                        <strong>{{ \App\Support\CompetitionGuide::logistics()[0]['value'] }}</strong>
+                    </div>
+                    <div>
+                        <small>Penyelenggara</small>
+                        <strong>{{ \App\Support\CompetitionGuide::ORGANIZER }}</strong>
+                    </div>
+                </div>
+            </article>
+        @endif
+
         <div class="event-grid">
             @forelse ($categories as $category)
                 <article class="card reveal">
@@ -41,6 +72,39 @@
                     <b>{{ $teamCounts->get($category->id, 0) }}</b>
                 </div>
             @endforeach
+        </article>
+
+        <article class="card reveal event-logistics-card">
+            <span class="eyebrow">DURASI &amp; PELAKSANAAN</span>
+            <h2>Estimasi waktu perlombaan</h2>
+            <div class="guide-logistics">
+                @foreach (\App\Support\CompetitionGuide::logistics() as $row)
+                    <div class="guide-logistics-row">
+                        <span>{{ $row['label'] }}</span>
+                        <strong>{{ $row['value'] }}</strong>
+                    </div>
+                @endforeach
+            </div>
+        </article>
+
+        <article class="card reveal event-guide-card">
+            <span class="eyebrow">PANDUAN PELAKSANAAN</span>
+            <h2>Alur singkat hari lomba</h2>
+            <ol class="guide-steps">
+                @foreach (\App\Support\CompetitionGuide::steps() as $step)
+                    <li>
+                        <span class="guide-step-no">{{ $step['step'] }}</span>
+                        <div>
+                            <strong>{{ $step['title'] }}</strong>
+                            <p>{{ $step['body'] }}</p>
+                        </div>
+                    </li>
+                @endforeach
+            </ol>
+            <div class="guide-cta">
+                <a class="purple-btn" href="{{ route('public.guidebook') }}">Guidebook lengkap</a>
+                <a class="outline-btn" href="{{ route('public.faq') }}">Lihat FAQ</a>
+            </div>
         </article>
 
         <div class="mascot-note">

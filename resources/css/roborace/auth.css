@@ -55,14 +55,21 @@ button {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nav::-webkit-scrollbar {
+  display: none;
 }
 .nav a {
-  padding: 10px 12px;
+  padding: 10px 10px;
   color: #3a3b5a;
   font-family:"Fredoka", sans-serif;font-weight:600;
-  font-size: 15px;
+  font-size: 14px;
   text-decoration: none;
+  white-space: nowrap;
 }
 .header-actions {
   display: flex;
@@ -263,6 +270,29 @@ button {
   font-family:"Nunito", sans-serif;font-weight:600;
   font-size: 13px;
 }
+.field-hint {
+  color: #6e7090;
+  font-family:"Nunito", sans-serif;font-weight:600;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.field-hint--warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: #7a5a00;
+  background: #fff7d6;
+  border: 1px solid #f2df8a;
+}
+.field-hint--warning span[aria-hidden] {
+  flex: none;
+  color: #c99000;
+}
+.field-hint--warning strong {
+  font-weight: 800;
+}
 .password-input {
   display: flex;
   align-items: center;
@@ -426,9 +456,22 @@ a.text-button {
 .password-rules {
   display: flex;
   flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed #c9b8f0;
+  background: #faf7ff;
   font-family:"Nunito", sans-serif;font-weight:800;
   font-size: 14px;
   line-height: 1.5;
+}
+.password-rules strong {
+  color: #7a5a00;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+.password-rules strong span[aria-hidden] {
+  color: #c99000;
 }
 .terms {
   margin: 0;

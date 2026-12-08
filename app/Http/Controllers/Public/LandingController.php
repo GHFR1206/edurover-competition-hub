@@ -29,6 +29,14 @@ class LandingController extends Controller
         $teamCount = $event ? Team::whereIn('category_id', $categories->pluck('id'))->count() : 0;
         $arenaCount = $event ? Arena::where('event_id', $event->id)->count() : 0;
 
+        // Per-category counts so each card reports its own field size.
+        $teamCounts = $event
+            ? Team::whereIn('category_id', $categories->pluck('id'))
+                ->selectRaw('category_id, count(*) as total')
+                ->groupBy('category_id')
+                ->pluck('total', 'category_id')
+            : collect();
+
         // Featured standings: the first category that already has approved scores,
         // falling back to the middle level so the teaser is never empty.
         $featured = $categories->first(fn (Category $c) => $this->standings->hasApprovedScores($c))
@@ -41,6 +49,7 @@ class LandingController extends Controller
             'event' => $event,
             'categories' => $categories,
             'teamCount' => $teamCount,
+            'teamCounts' => $teamCounts,
             'arenaCount' => $arenaCount,
             'publishedCount' => $categories->filter(fn (Category $c) => $c->isPublished())->count(),
             'schoolCount' => $event

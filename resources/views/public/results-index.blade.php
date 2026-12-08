@@ -72,7 +72,7 @@
                     <span></span>
                 </div>
             @empty
-                <div class="result-row">
+                <div class="result-row result-row--empty">
                     <div><strong>Belum ada hasil</strong><small>Hasil tampil setelah dipublikasikan.</small></div>
                 </div>
             @endforelse

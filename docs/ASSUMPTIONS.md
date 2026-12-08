@@ -41,6 +41,9 @@ alih-alih ditebak diam-diam.
 | A34 | Mode penilaian **terkunci setelah kategori dipublikasikan** | Mengubah mode setelah publikasi akan menulis ulang podium resmi; perubahan hanya lewat jalur koreksi resmi. |
 | A35 | API arena memakai `auth:sanctum` + penolakan token non-`PersonalAccessToken` | Mencegah sesi browser staf dipakai sebagai "perangkat arena"; endpoint hanya menerima bearer token sungguhan. |
 | A36 | Waktu resmi hanya berlaku untuk run berstatus **`finished`** | Perangkat arena bisa saja menghentikan stopwatch pada run yang kemudian didiskualifikasi. Bacaan waktu pada run `dq`/`dnf`/`no_show` diabaikan: tidak masuk klasemen mode `time`, tidak dipakai tie-break, dan tidak dianggap hasil publik (`hasApprovedScores`). Run non-`finished` tidak memblokir publikasi karena statusnya sudah final tanpa waktu. |
+| A37 | **Satu tim per jenjang per sekolah** | Ditegakkan di `TeamController::assertOneTeamPerCategory()` dan difilter di `availableCategories()`, sehingga kategori yang sudah terisi tidak muncul di form. Seeder demo ikut disesuaikan (1 tim per kategori untuk sekolah coach). Alasan: dua tim dari sekolah yang sama di kategori yang sama akan saling bertanding dan menggandakan waktu arena sekolah itu. |
+| A38 | Foto profil disimpan di disk `public` (`storage/app/public/avatars`) dan disajikan lewat symlink `public/storage` | Berkas avatar harus bisa ditampilkan tanpa otorisasi (dipakai di menu akun semua halaman), berbeda dengan bukti juri yang tetap di disk privat. `php artisan storage:link` dijalankan saat setup. |
+| A39 | Kontak penyelenggara di footer dibaca dari `config('nanorobotic.organizer')` | Bisa dioverride per deployment lewat env `ORGANIZER_*` tanpa mengubah Blade. |
 
 ## Sudah diselesaikan (sebelumnya terbuka)
 

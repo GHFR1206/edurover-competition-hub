@@ -38,9 +38,12 @@ class TeamController extends Controller
 
     public function index(Request $request): View
     {
+        $available = $this->availableCategories($request);
+
         return view('coach.teams.index', [
             'teams' => $this->coachTeams($request),
-            'canRegister' => $this->registerableCategories()->isNotEmpty(),
+            'canRegister' => $available->isNotEmpty(),
+            'availableCount' => $available->count(),
             'page' => 'team',
         ]);
     }
@@ -48,12 +51,34 @@ class TeamController extends Controller
     /** Team registration form (team + first participants). */
     public function create(Request $request): View
     {
-        $categories = $this->registerableCategories();
+        $available = $this->availableCategories($request);
 
         return view('coach.teams.create', [
-            'categories' => $categories,
+            'categories' => $available,
+            // Distinguish "registration is closed" from "your school already
+            // has a team in every open category" so the empty state is honest.
+            'alreadyEnteredAll' => $available->isEmpty() && $this->registerableCategories()->isNotEmpty(),
             'page' => 'team',
         ]);
+    }
+
+    /**
+     * Categories a coach's school may still enter: open for registration and
+     * without an existing team from the same school (one team per category).
+     */
+    private function availableCategories(Request $request): Collection
+    {
+        $schoolId = $request->user()->coachProfile?->school_id;
+
+        if (! $schoolId) {
+            return collect();
+        }
+
+        $taken = Team::where('school_id', $schoolId)->pluck('category_id');
+
+        return $this->registerableCategories()
+            ->reject(fn (Category $c) => $taken->contains($c->id))
+            ->values();
     }
 
     /** Store a new team together with its participants and a draft registration. */
@@ -97,6 +122,7 @@ class TeamController extends Controller
 
         $this->assertTeamSize($category, count($validated['members']));
         $this->assertNisnUnique($validated['members'], $schoolId);
+        $this->assertOneTeamPerCategory($schoolId, $category);
 
         $team = DB::transaction(function () use ($validated, $category, $schoolId, $request) {
             $team = Team::create([
@@ -290,6 +316,27 @@ class TeamController extends Controller
         if ($size < $min || $size > $max) {
             throw ValidationException::withMessages([
                 'members' => "Kategori {$category->level->publicLabel()} memerlukan {$min}–{$max} anggota.",
+            ]);
+        }
+    }
+
+    /**
+     * A school may enter at most one team per level/category. Multiple teams
+     * from the same school in the same category would compete against each
+     * other and double the school's arena time, so the committee's rule is one
+     * team per category (SD, SMP, SMA each get one).
+     */
+    private function assertOneTeamPerCategory(int $schoolId, Category $category): void
+    {
+        $exists = Team::where('school_id', $schoolId)
+            ->where('category_id', $category->id)
+            ->where('status', '!=', RegistrationStatus::Withdrawn->value)
+            ->exists();
+
+        if ($exists) {
+            throw ValidationException::withMessages([
+                'category_id' => "Sekolah Anda sudah memiliki tim di kategori {$category->level->publicLabel()}. "
+                    .'Satu sekolah hanya boleh mendaftarkan satu tim per jenjang.',
             ]);
         }
     }

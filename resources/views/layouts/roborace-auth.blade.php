@@ -22,6 +22,8 @@
             <a href="{{ route('public.leaderboard') }}">Leaderboard</a>
             <a href="{{ route('public.results') }}">Hasil Resmi</a>
             <a href="{{ route('public.archive') }}">Arsip Hasil</a>
+            <a href="{{ route('public.guidebook') }}">Guidebook</a>
+            <a href="{{ route('public.faq') }}">FAQ</a>
         </nav>
         <div class="header-actions">
             <a class="header-login" href="{{ route('login') }}">Masuk</a>

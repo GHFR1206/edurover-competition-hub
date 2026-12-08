@@ -1,6 +1,7 @@
 @php
     $accountUser = auth()->user();
-    $initial = $accountUser ? mb_strtoupper(mb_substr($accountUser->name, 0, 1)) : '?';
+    $avatarUrl = $accountUser?->avatarUrl();
+    $initial = $accountUser ? $accountUser->initial() : '?';
 @endphp
 
 {{--
@@ -10,7 +11,13 @@
 --}}
 <details class="rr-account">
     <summary aria-label="Menu akun {{ $accountUser?->name }}">
-        <span class="rr-account-avatar">{{ $initial }}</span>
+        <span class="rr-account-avatar">
+            @if ($avatarUrl)
+                <img src="{{ $avatarUrl }}" alt="">
+            @else
+                {{ $initial }}
+            @endif
+        </span>
         <span class="rr-account-name">{{ $accountUser?->name }}</span>
     </summary>
     <div class="rr-account-menu">

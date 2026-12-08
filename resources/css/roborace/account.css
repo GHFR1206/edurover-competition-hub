@@ -42,9 +42,15 @@
   height: 28px;
   flex: none;
   border-radius: 50%;
+  overflow: hidden;
   background: linear-gradient(145deg, #7748c8, #5e3ba2);
   color: #fff;
   font-size: 13px;
+}
+.rr-account-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .rr-account-name {
   max-width: 160px;

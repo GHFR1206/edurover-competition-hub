@@ -6,7 +6,9 @@ use App\Enums\RunStatus;
 use App\Enums\ScoreStatus;
 use App\Models\Category;
 use App\Models\Run;
+use App\Models\Score;
 use App\Models\Team;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
@@ -93,6 +95,38 @@ class StandingsService
         return Run::where('category_id', $category->id)
             ->whereHas('scores', fn ($q) => $q->where('status', ScoreStatus::Approved->value))
             ->exists();
+    }
+
+    /**
+     * When the standings for a category were last touched. Used by the public
+     * leaderboard so spectators know how fresh the numbers are.
+     *
+     * - Published categories report the official publication time.
+     * - Otherwise the latest approved score / recorded arena time / run change.
+     */
+    public function lastUpdatedAt(Category $category): ?Carbon
+    {
+        $publication = $category->publication;
+
+        if ($publication?->published_at) {
+            return $publication->published_at;
+        }
+
+        if (($category->scoring_mode ?: 'jury') === 'time') {
+            return Run::where('category_id', $category->id)
+                ->where('status', RunStatus::Finished->value)
+                ->whereNotNull('official_time_ms')
+                ->max('timing_recorded_at') ?? null;
+        }
+
+        $approved = Score::query()
+            ->whereHas('run', fn ($q) => $q->where('category_id', $category->id))
+            ->where('status', ScoreStatus::Approved->value)
+            ->max('approved_at');
+
+        return $approved
+            ? Carbon::parse($approved)
+            : null;
     }
 
     /**

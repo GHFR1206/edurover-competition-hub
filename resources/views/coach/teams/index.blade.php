@@ -44,8 +44,12 @@
             <div class="actions">
                 @if ($canRegister)
                     <a class="button primary" href="{{ route('coach.teams.create') }}">+ Daftarkan tim</a>
+                    <span class="caption">{{ $availableCount }} kategori masih terbuka untuk sekolah Anda.</span>
                 @else
-                    <span class="caption">Pendaftaran tim dibuka saat panitia menyiapkan kategori lomba.</span>
+                    <span class="caption">
+                        Semua kategori yang terbuka sudah memiliki tim dari sekolah Anda, atau pendaftaran belum dibuka.
+                        Satu sekolah hanya boleh mendaftarkan satu tim per jenjang.
+                    </span>
                 @endif
             </div>
         </section>

@@ -10,6 +10,8 @@
         ['id' => 'leaderboard', 'label' => 'Leaderboard', 'route' => 'public.leaderboard'],
         ['id' => 'hasil', 'label' => 'Hasil Resmi', 'route' => 'public.results'],
         ['id' => 'arsip', 'label' => 'Arsip Hasil', 'route' => 'public.archive'],
+        ['id' => 'panduan', 'label' => 'Guidebook', 'route' => 'public.guidebook'],
+        ['id' => 'faq', 'label' => 'FAQ', 'route' => 'public.faq'],
     ];
 @endphp
 

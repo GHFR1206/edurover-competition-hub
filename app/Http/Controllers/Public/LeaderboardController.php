@@ -41,6 +41,7 @@ class LeaderboardController extends Controller
             'category' => $category,
             'standings' => $standings,
             'published' => $published,
+            'lastUpdatedAt' => $category ? $this->standings->lastUpdatedAt($category) : null,
             'liveEvent' => $event?->id,
             'liveCategory' => $category?->id,
             'page' => 'leaderboard',

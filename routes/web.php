@@ -6,6 +6,8 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Public\ArchiveController;
 use App\Http\Controllers\Public\DashboardController as PublicDashboardController;
 use App\Http\Controllers\Public\EventController;
+use App\Http\Controllers\Public\FaqController;
+use App\Http\Controllers\Public\GuidebookController;
 use App\Http\Controllers\Public\LandingController;
 use App\Http\Controllers\Public\LeaderboardController;
 use App\Http\Controllers\Public\ResultsController;
@@ -26,6 +28,8 @@ Route::get('/leaderboard', LeaderboardController::class)->name('public.leaderboa
 Route::get('/hasil', [ResultsController::class, 'index'])->name('public.results');
 Route::get('/hasil/{category:uuid}', [ResultsController::class, 'show'])->name('public.results.category');
 Route::get('/arsip', ArchiveController::class)->name('public.archive');
+Route::get('/panduan', GuidebookController::class)->name('public.guidebook');
+Route::get('/faq', FaqController::class)->name('public.faq');
 
 // Public certificate verification by opaque token.
 Route::get('/sertifikat/verifikasi/{token}', [CertificateController::class, 'verify'])->name('certificates.verify');
@@ -47,6 +51,7 @@ Route::middleware(['auth', 'active', 'verified.setting'])->group(function () {
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::delete('/profile/avatar', [ProfileController::class, 'destroyAvatar'])->name('profile.avatar.destroy');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
     // Coach / Sekolah

@@ -25,9 +25,64 @@
 
     @if (session('status') === 'profile-updated')
         <div class="notice">✓ Profil tersimpan.</div>
+    @elseif (session('status') === 'avatar-removed')
+        <div class="notice">✓ Foto profil dihapus.</div>
     @endif
 
     <main class="profile-grid">
+        <section class="card">
+            <span class="eyebrow">FOTO PROFIL</span>
+            <h2>Foto profil</h2>
+            <p class="muted">Unggah foto agar panitia dan rekan tim mudah mengenali Anda. Maksimal 2 MB (JPG, PNG, WEBP).</p>
+
+            @if ($errors->get('avatar'))
+                <div class="notice warning">
+                    @foreach ($errors->get('avatar') as $error)
+                        <div>{{ $error }}</div>
+                    @endforeach
+                </div>
+            @endif
+
+            <div class="avatar-editor">
+                <div class="avatar-preview" aria-hidden="true">
+                    @if ($user->avatarUrl())
+                        <img src="{{ $user->avatarUrl() }}" alt="Foto profil {{ $user->name }}">
+                    @else
+                        <span>{{ $user->initial() }}</span>
+                    @endif
+                </div>
+
+                <div class="avatar-actions">
+                    <form method="POST" action="{{ route('profile.update') }}" enctype="multipart/form-data" class="profile-form">
+                        @csrf
+                        @method('patch')
+
+                        {{-- Keep the identity fields intact when only the photo changes. --}}
+                        <input type="hidden" name="name" value="{{ $user->name }}">
+                        <input type="hidden" name="email" value="{{ $user->email }}">
+
+                        <label class="field">
+                            <span>Pilih foto</span>
+                            <input type="file" name="avatar" accept="image/jpeg,image/png,image/webp">
+                        </label>
+
+                        <div class="actions">
+                            <button class="purple-btn" type="submit">Unggah foto</button>
+                        </div>
+                    </form>
+
+                    @if ($user->avatarUrl())
+                        <form method="POST" action="{{ route('profile.avatar.destroy') }}"
+                              onsubmit="return confirm('Hapus foto profil ini?')">
+                            @csrf
+                            @method('delete')
+                            <button class="link-btn" type="submit">Hapus foto</button>
+                        </form>
+                    @endif
+                </div>
+            </div>
+        </section>
+
         <section class="card">
             <span class="eyebrow">DATA DIRI</span>
             <h2>Informasi profil</h2>
@@ -53,6 +108,7 @@
                 <label class="field">
                     <span>Email</span>
                     <input type="email" name="email" value="{{ old('email', $user->email) }}" required autocomplete="username">
+                    <small class="field-hint">Gunakan email aktif. Jika diubah, Anda perlu memverifikasi ulang.</small>
                 </label>
 
                 @if ($user instanceof \Illuminate\Contracts\Auth\MustVerifyEmail && ! $user->hasVerifiedEmail())

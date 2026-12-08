@@ -5,9 +5,11 @@ use App\Enums\RegistrationStatus;
 use App\Models\Arena;
 use App\Models\ArenaAssignment;
 use App\Models\Category;
+use App\Models\Coach;
 use App\Models\Event;
 use App\Models\Participant;
 use App\Models\Registration;
+use App\Models\School;
 use App\Models\Setting;
 use App\Models\Team;
 use App\Models\User;
@@ -33,12 +35,32 @@ function openCategory(): Category
     return $category;
 }
 
+/**
+ * A brand-new coach whose school has no teams yet. The demo coach's school
+ * already owns one team per category, so tests that need to register a team
+ * must start from a clean school (one team per category per school).
+ */
+function freshCoach(): User
+{
+    $user = User::factory()->create(['name' => 'Coach Uji']);
+    $user->syncRoles(['coach']);
+
+    Coach::create([
+        'user_id' => $user->id,
+        'school_id' => School::factory()->create()->id,
+        'name' => $user->name,
+        'email' => $user->email,
+    ]);
+
+    return $user->fresh();
+}
+
 /* ------------------------------------------------------- Coach team signup */
 
 it('lets a coach open the team registration form', function () {
     openCategory();
 
-    $this->actingAs(($this->user)('coach'))
+    $this->actingAs(freshCoach())
         ->get('/coach/tim/baru')
         ->assertOk()
         ->assertSee('Identitas tim')
@@ -47,7 +69,7 @@ it('lets a coach open the team registration form', function () {
 
 it('lets a coach register a team with participants', function () {
     $category = openCategory();
-    $coach = ($this->user)('coach');
+    $coach = freshCoach();
 
     $this->actingAs($coach)->post('/coach/tim', [
         'category_id' => $category->id,
@@ -72,7 +94,7 @@ it('rejects a team whose member count violates the category rules', function () 
     $category = openCategory();
     $category->update(['min_team_members' => 2, 'max_team_members' => 3]);
 
-    $this->actingAs(($this->user)('coach'))->post('/coach/tim', [
+    $this->actingAs(freshCoach())->post('/coach/tim', [
         'category_id' => $category->id,
         'name' => 'Tim Terlalu Kecil',
         'members' => [['name' => 'Ani', 'role' => 'leader']],
@@ -83,21 +105,25 @@ it('rejects a team whose member count violates the category rules', function () 
 
 it('rejects a duplicate NISN across teams', function () {
     $category = openCategory();
-    $existing = Participant::whereNotNull('nisn_hash')->firstOrFail();
 
-    // Re-use an existing participant's NISN by reading the hash and posting a
-    // fresh NISN that collides is not possible without the plain value, so we
-    // register the same team twice with the same NISN instead.
-    $payload = fn (string $team) => [
-        'category_id' => $category->id,
+    // A NISN may only appear once, even across different categories. Register
+    // the first team in SD, then the second in SMP with the same NISN.
+    $smp = Category::where('event_id', $category->event_id)
+        ->where('level', 'smp')
+        ->firstOrFail();
+    $smp->update(['status' => CategoryStatus::Registration]);
+
+    $existing = Participant::whereNotNull('nisn_hash')->firstOrFail();
+    $coach = freshCoach();
+
+    $payload = fn (Category $target, string $team) => [
+        'category_id' => $target->id,
         'name' => $team,
         'members' => [['name' => 'Ani', 'nisn' => '0099999999', 'role' => 'leader']],
     ];
 
-    $coach = ($this->user)('coach');
-
-    $this->actingAs($coach)->post('/coach/tim', $payload('Tim Satu'))->assertRedirect();
-    $this->actingAs($coach)->post('/coach/tim', $payload('Tim Dua'))->assertSessionHasErrors('members');
+    $this->actingAs($coach)->post('/coach/tim', $payload($category, 'Tim Satu'))->assertRedirect();
+    $this->actingAs($coach)->post('/coach/tim', $payload($smp, 'Tim Dua'))->assertSessionHasErrors('members');
 
     expect($existing->nisn_hash)->not->toBe(Participant::hashNisn('0099999999'))
         ->and(Team::where('name', 'Tim Dua')->exists())->toBeFalse();

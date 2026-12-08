@@ -18,6 +18,17 @@
             <p>
                 ✓ Resmi setelah Chief Judge memverifikasi penilaian. Skor lainnya tetap ◷ Sementara.
             </p>
+            <p class="leader-updated">
+                <span aria-hidden="true">◷</span>
+                <span>Penilaian terakhir diperbarui</span>
+                @if ($lastUpdatedAt)
+                    <time datetime="{{ $lastUpdatedAt->toIso8601String() }}">
+                        {{ $lastUpdatedAt->copy()->timezone(config('app.timezone'))->translatedFormat('d F Y, H:i') }} WIB
+                    </time>
+                @else
+                    <span class="leader-updated-empty">— belum ada penilaian untuk jenjang ini</span>
+                @endif
+            </p>
             <div class="planet">◯</div>
         </article>
 

@@ -48,6 +48,77 @@
                 <p>{{ $event?->name ?? 'Belum ada event aktif' }}</p>
             </article>
         </section>
+        <section class="about-competition reveal">
+            <div class="about-copy">
+                <span class="eyebrow">TENTANG EDUROVER</span>
+                <h2>Kompetisi robotika antar sekolah untuk SD, SMP, dan SMA</h2>
+                <p>
+                    <strong>EduRover</strong> adalah ajang robotika yang diselenggarakan oleh
+                    <strong>{{ \App\Support\CompetitionGuide::ORGANIZER }}</strong>. Setiap tim merancang,
+                    merakit, dan memprogram robot untuk menyelesaikan misi di arena, lalu dinilai oleh dewan juri
+                    berdasarkan pencapaian misi, ketepatan waktu, dan kerja sama tim.
+                </p>
+                <p>
+                    Ada tiga jenis perlombaan yang mewakili tiap jenjang: <strong>Color Delivery Adventure</strong>
+                    untuk SD, <strong>Smart Warehouse</strong> untuk SMP, dan <strong>Disaster Response</strong>
+                    untuk SMA. Sebagian kategori dinilai dari poin misi, sebagian dari waktu tercepat di arena.
+                </p>
+                <div class="about-actions">
+                    <a class="purple-btn" href="{{ route('public.guidebook') }}">Baca guidebook</a>
+                    <a class="outline-btn" href="{{ route('public.faq') }}">Lihat FAQ</a>
+                </div>
+            </div>
+            <div class="about-facts">
+                <div class="about-fact">
+                    <strong>3</strong>
+                    <span>Jenjang: SD, SMP, SMA</span>
+                </div>
+                <div class="about-fact">
+                    <strong>1–3</strong>
+                    <span>Siswa per tim</span>
+                </div>
+                <div class="about-fact">
+                    <strong>1</strong>
+                    <span>Tim per jenjang per sekolah</span>
+                </div>
+                <div class="about-fact">
+                    <strong>2</strong>
+                    <span>Mode nilai: poin &amp; waktu</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="doc-section reveal">
+            <div class="section-head">
+                <span class="eyebrow">DOKUMENTASI VISUAL</span>
+                <h2>Begini suasana kompetisinya</h2>
+                <p class="sub">Arena, lintasan line follower, dan misi pemindahan cube yang akan dihadapi timmu.</p>
+            </div>
+            <div class="doc-grid">
+                <figure class="doc-card">
+                    <img src="{{ asset('assets/doc-arena.svg') }}" alt="Ilustrasi arena kompetisi EduRover dengan lintasan dan dua robot" loading="lazy">
+                    <figcaption>
+                        <strong>Arena kompetisi</strong>
+                        <span>Papan arena dengan lintasan berkelok, checkpoint, dan area start–finish.</span>
+                    </figcaption>
+                </figure>
+                <figure class="doc-card">
+                    <img src="{{ asset('assets/doc-line-follower.svg') }}" alt="Ilustrasi lintasan line follower dengan robot sensor mengikuti garis hitam" loading="lazy">
+                    <figcaption>
+                        <strong>Lintasan line follower</strong>
+                        <span>Robot mengikuti garis hitam dan melewati checkpoint sesuai urutan.</span>
+                    </figcaption>
+                </figure>
+                <figure class="doc-card">
+                    <img src="{{ asset('assets/doc-cube-mission.svg') }}" alt="Ilustrasi robot mengangkat kubus dan menaruhnya di zona target" loading="lazy">
+                    <figcaption>
+                        <strong>Misi pemindahan cube</strong>
+                        <span>Robot mengangkat kubus dan menempatkannya di zona target yang ditentukan.</span>
+                    </figcaption>
+                </figure>
+            </div>
+        </section>
+
 
         <section class="section-block">
             <h2>Pilih arena petualanganmu</h2>
@@ -59,7 +130,7 @@
                         <h3>{{ $category->level->challengeName() }}</h3>
                         <span class="yellow-pill">{{ $category->status->label() }}</span>
                         <p>{{ $category->description ?? $category->name }}</p>
-                        <p class="muted">Tim: {{ $teamCount }} · Arena: {{ $arenaCount }}</p>
+                        <p class="muted">Tim: {{ $teamCounts->get($category->id, 0) }} · Arena: {{ $arenaCount }}</p>
                         <a class="purple-btn" href="{{ route('public.schedule', ['level' => $category->level->value]) }}">Lihat jadwal</a>
                     </article>
                 @empty
