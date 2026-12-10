@@ -156,6 +156,121 @@ void sendFinish(uint32_t finishedMs) {
 - `http.setReuse(true)` menghindari handshake TLS baru untuk setiap permintaan; satu run biasanya
   hanya butuh satu handshake.
 
+## Sketch uji SLTA (bench test tanpa arena)
+
+`kode_robot/EduRover_SLTA_Test/EduRover_SLTA_Test.ino` adalah sketch **terpisah** untuk menguji
+jalur data level SLTA di meja, tanpa motor dan tanpa sensor. Firmware lomba tidak diubah.
+
+Isi lima nilai berikut di bagian atas sketch:
+
+| Makro | Nilai untuk uji lab | Nilai untuk server publik |
+|---|---|---|
+| `HUB_WIFI_SSID`, `HUB_WIFI_PASS` | WiFi lab | WiFi venue |
+| `HUB_HOST` | IP LAN komputer, mis. `192.168.1.10` | domain tanpa `https://` |
+| `HUB_PORT` | `8010` | `443` |
+| `HUB_USE_TLS` | `0` | `1` |
+| `HUB_API_KEY` | kunci tim dari *Perangkat Tim* | sama |
+
+`HUB_HOST` **tidak boleh** `localhost`: di ESP32 nama itu menunjuk ke robot itu sendiri.
+Ambil kunci tim di `/event-admin/perangkat-tim`, atau pakai kunci demo hasil
+`php artisan db:seed --class=DemoDeviceSeeder` (hanya untuk pengujian).
+
+### Menyiapkan data demo SLTA
+
+```bash
+docker compose exec -T app php artisan migrate:fresh --seed
+docker compose exec -T app php artisan db:seed --class=SltaTelemetrySeeder
+```
+
+`SltaTelemetrySeeder` memetakan pasangan yang dikirim sketch ke objek skor `SMA-*`:
+
+| Kejadian | `sensor` / `value` | Objek skor |
+|---|---|---|
+| Checkpoint rute | `route` / `checkpoint` | `SMA-ROUTE` |
+| PID stabil | `pid` / `stable` | `SMA-PID` |
+| Encoder tepat | `encoder` / `ok` | `SMA-ENCODER` |
+| Hazard terdeteksi | `hazard` / `detected` | `SMA-HAZARD` |
+| Hazard tersentuh | `hazard` / `touched` | `SMA-PENALTY-HAZARD` |
+| Target teridentifikasi | `target` / `identified` | `SMA-TARGET` |
+| Supply dikirim | `supply` / `dropped` | `SMA-SUPPLY` |
+| Kembali ke base | `base` / `reached` | `SMA-RETURN` |
+
+Tanpa seeder ini setiap kejadian tersimpan `unmapped` dan juri harus memilih target manual.
+Di event sungguhan, petakan lewat panel (Atribut Telemetri + Objek Skor), bukan lewat seeder.
+
+### Perintah Serial Monitor (115200)
+
+| Tombol | Aksi |
+|---|---|
+| `r` | baca ulang `current-run` (tim, run, `accepts_start`) |
+| `u` | tempel UUID run manual bila `current-run` kosong |
+| `s` | kirim `start`; stopwatch lokal mulai hanya bila server menjawab `200` |
+| `S` | start mode misi: stopwatch lokal langsung jalan, `start` dikirim lewat buffer |
+| `l` | kirim satu lap (`lap_ms` dihitung dari t0) |
+| `f` | kirim `finish` (menunggu buffer kosong dulu, maks 8 dtk) |
+| `t` | kirim telemetri contoh (heartbeat) |
+| `1`–`8` | kirim kejadian sesuai tabel di atas |
+| `a` | simulasi satu run penuh: start → lap → 3 kejadian → finish |
+| `q` / `o` / `x` | lihat isi buffer / paksa kirim / kosongkan buffer |
+
+Urutan uji yang disarankan:
+
+1. Operator memanggil tim dan menandai run **Siap** (tanpa itu `start` dijawab `409`).
+2. Tekan `r`, pastikan `accepts_start=ya`.
+3. Tekan `s`, lalu `1`–`8` untuk kejadian, `l` untuk lap, `f` untuk finish.
+4. Di web operator, tekan **Sahkan waktu**. Sebelum itu `official_time_ms` masih kosong.
+5. Juri memutuskan pencapaian `pending`; setelah semua diputuskan, publikasi terbuka.
+
+### Menempel ke sketch misi
+
+Salin blok `1. KONFIGURASI` sampai `22. LOOP` ke sketch misi, lalu panggil:
+
+```cpp
+setup()          : hubBegin();                 // setelah WiFi tersambung
+mulai misi       : hubStartAsync();            // stopwatch lokal jalan, `start` dikirim lewat buffer
+checkpoint       : hubEvent(HUB_EV_ROUTE, odoMs());
+hazard           : hubEvent(HUB_EV_HAZARD, odoMs());
+supply dikirim   : hubEvent(HUB_EV_SUPPLY, odoMs());
+finishRun()      : hubFinish();                // SEBELUM while(true)
+loop()           : hubLoop();                  // tidak memblokir
+```
+
+`hubFinish()` mengembalikan `true` bila waktu sudah terkirim. Karena `finishRun()` di firmware lomba
+berakhir dengan `while(true)`, beri kesempatan mengulang lebih dulu:
+
+```cpp
+void finishRun() {
+  edurover.stopMotors();
+  playSound(SND_FINISH);
+  for (uint8_t i = 0; i < 20 && !hubFinish(); i++) delay(1000);   // maks 20 dtk
+  while (true) delay(1000);
+}
+```
+
+`hubEvent()` hanya menyusun JSON dan memasukkannya ke buffer RAM; pengiriman berjalan di task
+FreeRTOS core 0. Loop misi 5 ms tidak pernah menunggu jaringan. Nomor `device_seq` diberikan di
+task pengirim, bukan di loop misi, supaya loop tidak menulis flash NVS.
+
+`hubStartAsync()` mengambil `t0` di robot lebih dulu, lalu mengirim `start` lewat buffer. Dengan
+begitu start yang telat sampai server (mis. operator baru menandai run Siap) tetap membawa
+`started_ms` relatif ke awal misi, bukan ke saat pengiriman berhasil.
+
+`hubFinish()` menunggu buffer kosong (maks `HUB_DRAIN_MS`, bawaan 8 dtk) sebelum mengirim
+`finish`. Bila jaringan masih putus, finish **ditahan** dan stopwatch lokal tetap berjalan; panggil
+`hubFinish()` lagi setelah jaringan pulih. Ini mencegah kejadian yang belum terkirim ditolak `422`
+karena run sudah `finished`.
+
+### Memverifikasi kompilasi tanpa papan
+
+```bash
+arduino-cli core install esp32:esp32 \
+  --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli compile --fqbn esp32:esp32:esp32 kode_robot/EduRover_SLTA_Test
+```
+
+Sketch sudah diuji kompilasi untuk `HUB_USE_TLS 0` (HTTP) dan `HUB_USE_TLS 1` (HTTPS) pada
+core ESP32 4.0.0.
+
 ## Kesalahan yang sering terjadi
 
 | Gejala | Penyebab |

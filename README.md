@@ -104,6 +104,17 @@ docker run --rm --entrypoint sh -v "$PWD":/var/www/html -w /var/www/html \
 `DemoSeeder` mengisi: 1 event, 3 kategori (SD/SMP/SMA), 24 tim (8/jenjang), 4 arena, 6 run contoh,
 user tiap peran + 3 juri tambahan. **Score object yang diseed adalah CONTOH, bukan final rulebook.**
 
+Untuk menguji level SLTA dari robot, jalankan sekali lagi:
+
+```bash
+docker compose exec app php artisan db:seed --class=SltaTelemetrySeeder
+```
+
+Seeder itu memetakan kejadian `route`, `pid`, `encoder`, `hazard`, `target`, `supply`, dan `base`
+ke objek skor `SMA-*`, sehingga `/api/v1/device/events` menghasilkan pencapaian `pending` alih-alih
+`unmapped`. Sketch uji bench test ada di `kode_robot/EduRover_SLTA_Test/` (tidak di-commit, hanya
+untuk pengujian lokal) dan dijelaskan di [`docs/ESP32-HTTP.md`](docs/ESP32-HTTP.md).
+
 ## Struktur dokumentasi
 
 - `docs/ARCHITECTURE.md` — arsitektur & domain model.
