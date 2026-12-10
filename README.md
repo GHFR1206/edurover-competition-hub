@@ -71,9 +71,9 @@ publik agar halaman *Perangkat Tim* menampilkan base URL yang benar.
 ### Kunci API robot saat demo
 
 `migrate:fresh --seed` juga menjalankan `DemoDeviceSeeder`, yang menerbitkan **satu kunci per tim**
-(24 tim) dengan format `nrb_demo_<tim>_<hash>`. Kunci dicetak di akhir proses seed dan bersifat
-deterministik, jadi bisa dipakai langsung untuk `curl` atau ditanam ke firmware. Kunci demo ini
-**jangan** dipakai di event sungguhan — terbitkan ulang dari `/event-admin/perangkat-tim`.
+(24 tim) dengan format `nrb_demo_<tim>_<hash>`. Kunci dicetak di akhir proses seed dan dapat
+dipakai langsung untuk `curl` atau ditanam ke firmware. Kunci demo ini **jangan** dipakai di event
+sungguhan — terbitkan ulang dari `/event-admin/perangkat-tim`.
 >
 > **Satu sekolah = satu tim per jenjang.** Sekolah boleh mengirim tim di SD, SMP, dan SMA sekaligus,
 > tetapi maksimal satu tim di tiap jenjang. Kategori yang sudah punya tim dari sekolah tersebut tidak

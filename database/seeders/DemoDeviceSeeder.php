@@ -11,10 +11,10 @@ use Illuminate\Support\Str;
  * One demo API key per team, so the device API can be exercised right after
  * `migrate:fresh --seed`.
  *
- * Keys are deterministic (derived from the team UUID) instead of random, so a
- * reseed produces the same keys and a tester does not have to copy them out of
- * a flash message. They are obviously demo-only: `nrb_demo_...` is not a
- * format the UI ever issues, and production keys are 48 random characters.
+ * Keys are derived from the team UUID instead of random bytes, so re-running
+ * this seeder on the same database keeps the keys a tester already flashed into
+ * a robot. They are obviously demo-only: the `nrb_demo_` prefix is not a format
+ * the UI ever issues, and production keys are 48 random characters.
  *
  * The plain key is printed at the end of the seed so it can be flashed into a
  * robot or pasted into curl.
