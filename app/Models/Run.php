@@ -22,7 +22,7 @@ class Run extends Model
         'attempt_no', 'status', 'scheduled_at', 'called_at', 'started_at',
         'finished_at', 'duration_seconds', 'notes', 'outcome_reason', 'operator_id',
         'started_ms', 'finished_ms', 'official_time_ms', 'lap_count',
-        'timing_recorded_at', 'timing_source',
+        'timing_recorded_at', 'timing_source', 'timing_confirmed_at', 'timing_confirmed_by',
     ];
 
     protected $auditAttributes = [
@@ -39,6 +39,7 @@ class Run extends Model
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
             'timing_recorded_at' => 'datetime',
+            'timing_confirmed_at' => 'datetime',
             'started_ms' => 'integer',
             'finished_ms' => 'integer',
             'official_time_ms' => 'integer',
@@ -74,6 +75,26 @@ class Run extends Model
     public function heatSlot(): BelongsTo
     {
         return $this->belongsTo(HeatSlot::class);
+    }
+
+    /** @return BelongsTo<User, Run> */
+    public function timingConfirmedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'timing_confirmed_by');
+    }
+
+    /**
+     * A finished run whose official time still waits for a human.
+     *
+     * The robot may have sent `finish`, but a team holds its own key, so the
+     * reading is not official until an operator accepts it. The robot may also
+     * have failed entirely; then the operator types the stopwatch value from
+     * the arena. Standings and publication only look at `official_time_ms`.
+     */
+    public function needsTimingConfirmation(): bool
+    {
+        return $this->status === RunStatus::Finished
+            && $this->official_time_ms === null;
     }
 
     /** @return HasMany<Score> */

@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Middleware\EnsureArenaApiKey;
+use App\Http\Middleware\EnsureDeviceApiKey;
 use App\Http\Middleware\EnsureEmailIsVerifiedWhenRequired;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\EnsureUserIsActive;
@@ -22,14 +22,14 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => EnsureUserHasRole::class,
             'active' => EnsureUserIsActive::class,
             'verified.setting' => EnsureEmailIsVerifiedWhenRequired::class,
-            'device.key' => EnsureArenaApiKey::class,
+            'device.key' => EnsureDeviceApiKey::class,
         ]);
 
         $middleware->web(append: [
             EnsureUserIsActive::class,
         ]);
 
-        // The only API is the device-facing one. Arena devices authenticate
+        // The only API is the device-facing one. Team robots authenticate
         // with a bearer key and send timing/events over HTTP.
     })
     ->withExceptions(function (Exceptions $exceptions): void {

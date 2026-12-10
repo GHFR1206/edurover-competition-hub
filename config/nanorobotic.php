@@ -20,12 +20,11 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Arena device API (HTTP)
+    | Team device API (HTTP)
     |--------------------------------------------------------------------------
-    | ESP32 timing devices talk to the site over HTTPS with a bearer API key.
-    | The key resolves to exactly one arena (see `arena_devices`), so a device
-    | can only report for its own arena; keys are issued and revoked from the
-    | web UI.
+    | A team's ESP32 robot talks to the site over HTTPS with a bearer API key.
+    | The key resolves to exactly one team (see `devices`), so a robot can only
+    | report for its own runs; keys are issued and revoked from the web UI.
     |
     | `device_rate_limit` caps requests per device per minute. It is keyed on
     | the device, not the IP: several robots may share one hotspot address, so
@@ -34,7 +33,7 @@ return [
     'device_rate_limit' => (int) env('DEVICE_API_RATE_LIMIT', 120),
 
     /*
-    | Base URL printed on the "Perangkat Arena" page for the ESP32 sketch.
+    | Base URL printed on the "Perangkat Tim" page for the ESP32 sketch.
     | Defaults to the app URL so a deployment does not have to set it twice.
     */
     'device_api_url' => env('DEVICE_API_URL') ?: env('APP_URL', 'http://localhost'),

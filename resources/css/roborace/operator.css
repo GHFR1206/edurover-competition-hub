@@ -362,6 +362,19 @@
   box-shadow: 0 0 0 3px rgba(138, 104, 212, 0.14);
   outline: 0;
 }
+/* Time confirmation form: a label above the editable milliseconds. */
+.field-label {
+  flex-basis: 100%;
+  color: #6e7090;
+  font: 700 12px/1.4 "Nunito";
+}
+.confirm-time-row {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 2px dashed #c9b8f0;
+  border-radius: 16px;
+  background: #faf8ff;
+}
 .eyebrow {
   display: block;
   margin-bottom: 18px;

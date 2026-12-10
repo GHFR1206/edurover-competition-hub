@@ -3,19 +3,19 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Arena;
-use App\Models\ArenaDevice;
-use App\Services\Device\ArenaMessageService;
+use App\Models\Device;
+use App\Models\Team;
+use App\Services\Device\DeviceMessageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
- * HTTP transport for arena timing devices (ESP32).
+ * HTTP transport for team robots (ESP32).
  *
- * The device authenticates with a bearer API key (see `EnsureArenaApiKey`);
- * the arena comes from that key, never from the payload. Each endpoint maps to
- * one signal the device used to publish over MQTT:
+ * The device authenticates with a bearer API key (see `EnsureDeviceApiKey`);
+ * the team comes from that key, never from the payload. Each endpoint maps to
+ * one signal the robot used to publish over MQTT:
  *
  *   GET  /current-run  <- retained `current-run`
  *   POST /start        <- `start`
@@ -28,16 +28,16 @@ use Illuminate\Support\Facades\RateLimiter;
  * The response body keeps the shape of the old MQTT `ack` document so device
  * firmware logic (drop the buffer on `accepted`, retry on `retry`) is the same.
  */
-class ArenaDeviceController extends Controller
+class DeviceController extends Controller
 {
-    public function __construct(private readonly ArenaMessageService $messages) {}
+    public function __construct(private readonly DeviceMessageService $messages) {}
 
     public function currentRun(Request $request): JsonResponse
     {
-        return $this->guard($request, function (Arena $arena) {
+        return $this->guard($request, function (Team $team) {
             return response()->json(array_merge(
                 ['ok' => true, 'outcome' => 'accepted'],
-                $this->messages->currentRunMessage($arena),
+                $this->messages->currentRunMessage($team),
             ));
         });
     }
@@ -64,19 +64,19 @@ class ArenaDeviceController extends Controller
 
     public function events(Request $request): JsonResponse
     {
-        return $this->dispatch($request, fn (Arena $arena, array $data) => $this->messages->achievementEvent($arena, $data));
+        return $this->dispatch($request, fn (Team $team, array $data) => $this->messages->achievementEvent($team, $data));
     }
 
     public function telemetry(Request $request): JsonResponse
     {
-        return $this->dispatch($request, fn (Arena $arena, array $data) => $this->messages->telemetry($arena, $data));
+        return $this->dispatch($request, fn (Team $team, array $data) => $this->messages->telemetry($team, $data));
     }
 
     private function timing(Request $request, string $leaf): JsonResponse
     {
         return $this->dispatch(
             $request,
-            fn (Arena $arena, array $data) => $this->messages->timing($arena, $leaf, $data),
+            fn (Team $team, array $data) => $this->messages->timing($team, $leaf, $data),
         );
     }
 
@@ -87,11 +87,11 @@ class ArenaDeviceController extends Controller
      * rejected explicitly instead of being treated as an empty payload (which
      * would produce a confusing "field is required" error).
      *
-     * @param  callable(Arena, array<string, mixed>): array<string, mixed>  $callback
+     * @param  callable(Team, array<string, mixed>): array<string, mixed>  $callback
      */
     private function dispatch(Request $request, callable $callback): JsonResponse
     {
-        return $this->guard($request, function (Arena $arena) use ($request, $callback) {
+        return $this->guard($request, function (Team $team) use ($request, $callback) {
             $data = $this->payload($request);
 
             if ($data === null) {
@@ -102,7 +102,7 @@ class ArenaDeviceController extends Controller
                 ]);
             }
 
-            return $this->respond($callback($arena, $data));
+            return $this->respond($callback($team, $data));
         });
     }
 
@@ -114,7 +114,7 @@ class ArenaDeviceController extends Controller
      */
     private function guard(Request $request, callable $callback): JsonResponse
     {
-        /** @var ArenaDevice $device */
+        /** @var Device $device */
         $device = $request->attributes->get('device');
 
         $key = 'device-api:'.$device->id;
@@ -130,10 +130,10 @@ class ArenaDeviceController extends Controller
 
         RateLimiter::hit($key, 60);
 
-        /** @var Arena $arena */
-        $arena = $request->attributes->get('arena');
+        /** @var Team $team */
+        $team = $request->attributes->get('team');
 
-        return $callback($arena);
+        return $callback($team);
     }
 
     /**

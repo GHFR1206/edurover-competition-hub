@@ -18,7 +18,7 @@ class Arena extends Model
     use Auditable, HasFactory, HasUuid, SoftDeletes;
 
     protected $fillable = [
-        'uuid', 'event_id', 'active_device_id', 'name', 'code',
+        'uuid', 'event_id', 'name', 'code',
         'location', 'status', 'capacity_per_slot', 'slot_minutes', 'is_active', 'settings',
     ];
 
@@ -36,22 +36,6 @@ class Arena extends Model
     public function event(): BelongsTo
     {
         return $this->belongsTo(Event::class);
-    }
-
-    /**
-     * Credential of the ESP32 timing device currently linked to this arena.
-     *
-     * @return BelongsTo<ArenaDevice, Arena>
-     */
-    public function activeDevice(): BelongsTo
-    {
-        return $this->belongsTo(ArenaDevice::class, 'active_device_id');
-    }
-
-    /** @return HasMany<ArenaDevice> */
-    public function devices(): HasMany
-    {
-        return $this->hasMany(ArenaDevice::class);
     }
 
     /** @return HasMany<ArenaAssignment> */

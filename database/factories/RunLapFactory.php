@@ -21,7 +21,7 @@ class RunLapFactory extends Factory
             'lap_ms' => $lap,
             'cumulative_ms' => $lap,
             'recorded_at' => now(),
-            'source' => 'api',
+            'source' => 'device',
             'device_id' => 'EDU-'.fake()->numerify('###'),
         ];
     }

@@ -284,6 +284,13 @@ class DemoSeeder extends Seeder
             foreach ($category->teams->take(2) as $slotIndex => $team) {
                 $status = $slotIndex === 0 ? RunStatus::Finished : RunStatus::Scheduled;
 
+                // A finished demo run carries a plausible stopwatch reading that
+                // the operator already confirmed, so time-mode standings and the
+                // operator screen have something to show out of the box.
+                $finishedMs = $status === RunStatus::Finished
+                    ? 42_000 + (($team->id * 1_337) % 48_000)
+                    : null;
+
                 $run = Run::create([
                     'event_id' => $category->event_id,
                     'category_id' => $category->id,
@@ -294,6 +301,16 @@ class DemoSeeder extends Seeder
                     'status' => $status,
                     'scheduled_at' => now()->addHour(),
                     'operator_id' => $operator?->id,
+                    'started_ms' => $finishedMs !== null ? 0 : null,
+                    'finished_ms' => $finishedMs,
+                    'official_time_ms' => $finishedMs,
+                    'duration_seconds' => $finishedMs !== null ? intdiv($finishedMs, 1000) : null,
+                    'timing_recorded_at' => $finishedMs !== null ? now()->subMinutes(10) : null,
+                    'timing_source' => $finishedMs !== null ? 'device' : null,
+                    'timing_confirmed_at' => $finishedMs !== null ? now()->subMinutes(9) : null,
+                    'timing_confirmed_by' => $finishedMs !== null ? $operator?->id : null,
+                    'started_at' => $finishedMs !== null ? now()->subMinutes(12) : null,
+                    'finished_at' => $finishedMs !== null ? now()->subMinutes(10) : null,
                 ]);
 
                 // Under the voting model a run has one system-computed score,

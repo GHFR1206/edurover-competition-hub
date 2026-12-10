@@ -56,9 +56,13 @@
                     <div class="queue-meta">
                         <span class="status {{ $statusClass[$run->status->value] ?? '' }}">{{ $run->status->label() }}</span>
                         @if ($run->official_time_ms !== null)
-                            <span class="status status-berjalan" title="Waktu resmi dari perangkat arena">
+                            <span class="status status-berjalan" title="Waktu resmi yang sudah dikonfirmasi operator">
                                 ⏱ {{ \App\Services\StandingsService::formatMs($run->official_time_ms) }}
                                 @if ($run->lap_count) · {{ $run->lap_count }} lap @endif
+                            </span>
+                        @elseif ($run->needsTimingConfirmation())
+                            <span class="status status-dipanggil" title="Belum ada waktu resmi yang disahkan operator">
+                                ⏱ {{ $run->finished_ms !== null ? \App\Services\StandingsService::formatMs($run->finished_ms).' · ' : '' }}belum dikonfirmasi
                             </span>
                         @endif
                     </div>
@@ -73,6 +77,21 @@
                         <input type="text" name="outcome_reason" placeholder="Alasan (opsional)" class="field-input">
                         <button class="chip" type="submit">Simpan</button>
                     </form>
+                    @if ($run->needsTimingConfirmation())
+                        <form method="POST" action="{{ route('operator.runs.confirm-timing', $run) }}" class="issue-row confirm-time-row">
+                            @csrf
+                            @method('PATCH')
+                            <label class="field-label" for="waktu-{{ $run->id }}">
+                                Konfirmasi waktu resmi (milidetik)
+                                @if ($run->finished_ms === null)
+                                    — robot tidak mengirim waktu, isi dari stopwatch arena
+                                @endif
+                            </label>
+                            <input id="waktu-{{ $run->id }}" type="number" name="official_time_ms"
+                                   value="{{ $run->finished_ms ?? '' }}" min="1" class="field-input">
+                            <button class="chip" type="submit">Sahkan waktu</button>
+                        </form>
+                    @endif
                 </div>
             @empty
                 <p class="empty-list">Belum ada run di arena ini.</p>

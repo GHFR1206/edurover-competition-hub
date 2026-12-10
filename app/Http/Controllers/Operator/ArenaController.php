@@ -7,6 +7,9 @@ use App\Events\RunStatusChanged;
 use App\Http\Controllers\Controller;
 use App\Models\Arena;
 use App\Models\Run;
+use App\Services\StandingsService;
+use App\Services\TimingException;
+use App\Services\TimingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -88,6 +91,8 @@ class ArenaController extends Controller
                 'lap_count' => null,
                 'timing_recorded_at' => null,
                 'timing_source' => null,
+                'timing_confirmed_at' => null,
+                'timing_confirmed_by' => null,
                 'started_at' => null,
                 'finished_at' => null,
                 'called_at' => null,
@@ -126,6 +131,38 @@ class ArenaController extends Controller
         RunStatusChanged::dispatch($run);
 
         return back()->with('status', "Status run diperbarui menjadi {$status->label()}.");
+    }
+
+    /**
+     * Accept a robot's raw reading as the official time.
+     *
+     * A team holds its own API key, so a `finish` from the robot only proposes
+     * a time. The operator either accepts it or types the correct one (the
+     * colour pad missed, the robot sent nonsense, or the device failed and the
+     * arena stopwatch was used instead).
+     */
+    public function confirmTiming(Request $request, Run $run): RedirectResponse
+    {
+        abort_unless($this->arenas($request)->contains('id', $run->arena_id), 403);
+
+        $validated = $request->validate([
+            'official_time_ms' => ['required', 'integer', 'min:1', 'max:86400000'],
+        ]);
+
+        try {
+            app(TimingService::class)->confirm(
+                $run,
+                (int) $validated['official_time_ms'],
+                $request->user()->id,
+            );
+        } catch (TimingException $e) {
+            return back()->withErrors(['official_time_ms' => $e->getMessage()]);
+        }
+
+        return back()->with(
+            'status',
+            'Waktu resmi '.StandingsService::formatMs((int) $validated['official_time_ms']).' dikonfirmasi.',
+        );
     }
 
     /** @return Collection<int, Arena> */

@@ -6,12 +6,12 @@ use App\Enums\AchievementStatus;
 use App\Enums\RunStatus;
 use App\Events\AchievementProposed;
 use App\Models\AchievementEvent;
-use App\Models\Arena;
 use App\Models\Run;
 use App\Models\ScoreObject;
+use App\Models\Team;
 use App\Models\TelemetryAttribute;
 use App\Models\TelemetryEvent;
-use App\Services\ArenaCurrentRun;
+use App\Services\TeamCurrentRun;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,6 +25,9 @@ use Throwable;
  * points is hardcoded here: the mapping is read from `telemetry_attributes`
  * and `score_objects`, both editable by an administrator.
  *
+ * The team comes from the API key, so an event can only land on that team's
+ * own run. The arena is read from the run, never from the device.
+ *
  * When the pair maps to more than one object the server refuses to guess:
  * the event is stored as `unmapped` and a judge picks the target.
  */
@@ -34,22 +37,25 @@ class AchievementIngestService
      * @param  array<string, mixed>  $payload
      * @return array{outcome:string, event?:AchievementEvent, candidates?:array<int, array<string, mixed>>, message?:string}
      */
-    public function ingest(Arena $arena, array $payload): array
+    public function ingest(Team $team, array $payload): array
     {
-        $run = $this->resolveRun($arena, $payload['run'] ?? null);
+        $run = $this->resolveRun($team, $payload['run'] ?? null);
 
         // No live run: the event is real but cannot belong to a score. Record
         // it for the audit trail and reject it. Retrying would loop forever
         // because the robot's buffer would never become valid.
         if (! $run) {
-            $this->logRejected($arena, $payload, 'Tidak ada run aktif di arena ini.');
+            $this->logRejected($team, $payload, 'Tidak ada run aktif untuk tim ini.');
 
-            return ['outcome' => 'rejected', 'message' => 'Tidak ada run aktif di arena ini.'];
+            return ['outcome' => 'rejected', 'message' => 'Tidak ada run aktif untuk tim ini.'];
         }
 
         // A device replays its buffer, so the same device_seq must never create
-        // a second point.
+        // a second point. Scoped to the run and the robot label: one team key
+        // may be shared by two robots, each with its own sequence counter.
+        $device = $this->deviceName($payload);
         $exists = AchievementEvent::where('run_id', $run->id)
+            ->where('device_id', $device)
             ->where('device_seq', (int) $payload['device_seq'])
             ->exists();
 
@@ -89,18 +95,18 @@ class AchievementIngestService
 
         try {
             $event = DB::transaction(function () use (
-                $run, $arena, $object, $attribute, $sensor, $value, $sequence, $payload, $status, $reason
+                $run, $team, $object, $attribute, $sensor, $value, $sequence, $payload, $status, $reason, $device
             ) {
                 return AchievementEvent::create([
                     'uuid' => (string) Str::uuid(),
                     'run_id' => $run->id,
-                    'arena_id' => $arena->id,
+                    'arena_id' => $run->arena_id,
                     'score_object_id' => $object?->id,
                     'sensor' => $sensor,
                     'value' => $value,
                     'sequence' => $sequence,
                     'device_seq' => (int) $payload['device_seq'],
-                    'device_id' => $this->deviceName($payload),
+                    'device_id' => $device,
                     'occurred_ms' => isset($payload['at_ms']) ? (int) $payload['at_ms'] : null,
                     'occurred_at' => isset($payload['at_ms'])
                         ? ($run->started_at ?? now())->copy()->addMilliseconds((int) $payload['at_ms'])
@@ -112,6 +118,7 @@ class AchievementIngestService
                     'payload' => array_merge($payload, [
                         'mapping' => $object?->code,
                         'unmapped_reason' => $reason,
+                        'team_id' => $team->id,
                     ]),
                 ]);
             });
@@ -119,6 +126,7 @@ class AchievementIngestService
             // A concurrent redelivery may have inserted the same device_seq;
             // treat it as already received instead of failing the subscriber.
             if (AchievementEvent::where('run_id', $run->id)
+                ->where('device_id', $device)
                 ->where('device_seq', (int) $payload['device_seq'])
                 ->exists()) {
                 return ['outcome' => 'ignored', 'message' => 'Kejadian ini sudah pernah diterima.'];
@@ -197,7 +205,7 @@ class AchievementIngestService
         return Str::limit($name, 120, '');
     }
 
-    private function resolveRun(Arena $arena, mixed $uuid): ?Run
+    private function resolveRun(Team $team, mixed $uuid): ?Run
     {
         if (is_string($uuid) && $uuid !== '') {
             // A settled run must never accept a new achievement event: a
@@ -205,7 +213,7 @@ class AchievementIngestService
             // a new vote and wedge publication. The device flushes its events
             // before sending `finish`.
             return Run::where('uuid', $uuid)
-                ->where('arena_id', $arena->id)
+                ->where('team_id', $team->id)
                 ->whereNotIn('status', [
                     RunStatus::Finished->value,
                     RunStatus::Dnf->value,
@@ -215,7 +223,7 @@ class AchievementIngestService
                 ->first();
         }
 
-        return ArenaCurrentRun::forArena($arena);
+        return TeamCurrentRun::forTeam($team);
     }
 
     /** @param  array<string, mixed>  $payload */
@@ -227,13 +235,14 @@ class AchievementIngestService
     }
 
     /** @param  array<string, mixed>  $payload */
-    private function logRejected(Arena $arena, array $payload, string $reason): void
+    private function logRejected(Team $team, array $payload, string $reason): void
     {
         try {
             TelemetryEvent::create([
                 'uuid' => (string) Str::uuid(),
                 'run_id' => null,
-                'arena_id' => $arena->id,
+                'arena_id' => null,
+                'team_id' => $team->id,
                 'device_id' => $this->deviceName($payload),
                 'event_type' => 'achievement.rejected',
                 'payload' => ['reason' => $reason, 'payload' => $payload],

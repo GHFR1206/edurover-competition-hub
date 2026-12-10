@@ -115,7 +115,7 @@ class StandingsService
             return Run::where('category_id', $category->id)
                 ->where('status', RunStatus::Finished->value)
                 ->whereNotNull('official_time_ms')
-                ->max('timing_recorded_at') ?? null;
+                ->max('timing_confirmed_at') ?? null;
         }
 
         $updated = Score::query()

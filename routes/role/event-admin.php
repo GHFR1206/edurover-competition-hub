@@ -1,12 +1,12 @@
 <?php
 
-use App\Http\Controllers\EventAdmin\ArenaDeviceController;
 use App\Http\Controllers\EventAdmin\DashboardController;
 use App\Http\Controllers\EventAdmin\EventController;
 use App\Http\Controllers\EventAdmin\ReportController;
 use App\Http\Controllers\EventAdmin\ScheduleController;
 use App\Http\Controllers\EventAdmin\SetupController;
 use App\Http\Controllers\EventAdmin\StaffController;
+use App\Http\Controllers\EventAdmin\TeamDeviceController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/dashboard', DashboardController::class)->name('dashboard');
@@ -24,9 +24,10 @@ Route::get('/jadwal', [ScheduleController::class, 'index'])->name('schedule.inde
 Route::post('/jadwal', [ScheduleController::class, 'store'])->name('schedule.store');
 Route::patch('/jadwal/{run:uuid}', [ScheduleController::class, 'update'])->name('schedule.update');
 Route::delete('/jadwal/{run:uuid}', [ScheduleController::class, 'destroy'])->name('schedule.destroy');
-Route::get('/perangkat-arena', [ArenaDeviceController::class, 'index'])->name('devices.index');
-Route::post('/perangkat-arena/{arena:uuid}', [ArenaDeviceController::class, 'store'])->name('devices.store');
-Route::delete('/perangkat-arena/{arena:uuid}', [ArenaDeviceController::class, 'destroy'])->name('devices.destroy');
+Route::get('/perangkat-tim', [TeamDeviceController::class, 'index'])->name('devices.index');
+Route::post('/perangkat-tim/semua', [TeamDeviceController::class, 'storeAll'])->name('devices.store-all');
+Route::post('/perangkat-tim/{team:uuid}', [TeamDeviceController::class, 'store'])->name('devices.store');
+Route::delete('/perangkat-tim/{team:uuid}', [TeamDeviceController::class, 'destroy'])->name('devices.destroy');
 Route::get('/laporan', [ReportController::class, 'index'])->name('reports.index');
 Route::get('/laporan/ekspor/klasemen', [ReportController::class, 'exportStandings'])->name('reports.export.standings');
 Route::get('/laporan/ekspor/partisipasi', [ReportController::class, 'exportParticipation'])->name('reports.export.participation');

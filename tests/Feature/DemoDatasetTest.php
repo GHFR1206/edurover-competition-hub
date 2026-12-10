@@ -4,11 +4,13 @@ use App\Enums\Level;
 use App\Enums\Role;
 use App\Models\Arena;
 use App\Models\Category;
+use App\Models\Device;
 use App\Models\Event;
 use App\Models\Participant;
 use App\Models\ScoreObject;
 use App\Models\Team;
 use App\Models\User;
+use Database\Seeders\DemoDeviceSeeder;
 use Database\Seeders\DemoSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 
@@ -73,5 +75,21 @@ it('seeds dynamic challenges and score objects per level', function () {
         $category = Category::where('level', $level)->first();
         expect($category->challenges()->count())->toBeGreaterThan(0)
             ->and(ScoreObject::whereIn('challenge_id', $category->challenges()->pluck('id'))->count())->toBeGreaterThan(0);
+    }
+});
+
+it('seeds one working device key per team', function () {
+    $this->seed(RolesAndPermissionsSeeder::class);
+    $this->seed(DemoSeeder::class);
+    $this->seed(DemoDeviceSeeder::class);
+
+    expect(Device::count())->toBe(Team::count());
+
+    foreach (Team::with('devices')->get() as $team) {
+        $device = $team->activeDevice();
+
+        expect($device)->not->toBeNull()
+            ->and($device->api_key_prefix)->toStartWith('nrb_demo')
+            ->and($device->api_key_hash)->toHaveLength(64);
     }
 });

@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\RunStatus;
 use App\Events\RunStatusChanged;
-use App\Models\Arena;
 use App\Models\Run;
 use App\Models\RunLap;
 use App\Models\TelemetryEvent;
@@ -12,15 +11,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Ingests official timing from an arena device.
+ * Ingests raw timing from a team's robot.
  *
- * A run receives a start time, a finish time and optional lap splits. The
- * aggregate is written to the run (`started_ms`, `finished_ms`,
- * `official_time_ms`) so standings never have to re-read every lap.
- *
- * The caller is the device API (`ArenaMessageService`); this service is
- * transport-agnostic so it can also be driven from tests or an artisan
- * command.
+ * A run receives a start time, a finish time and optional lap splits. Those
+ * readings are *raw*: a team holds its own API key, so a robot can only ever
+ * propose a time, never make it official. `official_time_ms` stays null until
+ * an operator confirms (or corrects) the reading -- see `confirm()`.
  *
  * Design notes:
  * - All times are milliseconds since the run started (monotonic), so clock
@@ -29,7 +25,7 @@ use Illuminate\Support\Str;
  *   start/finish that is already recorded is left untouched (the first
  *   reading wins). `first_seen` is reported back to the device.
  * - Timing is recorded even when the telemetry feature flag is off; the flag
- *   only controls the *supporting* telemetry stream, not official timing.
+ *   only controls the *supporting* telemetry stream, not timing.
  */
 class TimingService
 {
@@ -37,12 +33,8 @@ class TimingService
      * @param  array{started_ms?:int|null, finished_ms?:int|null, laps?:array<int, array{lap_no?:int, lap_ms:int}>}  $payload
      * @return array{run:Run, laps:int, first_seen:bool}
      */
-    public function record(Run $run, Arena $arena, array $payload, ?string $deviceId = null): array
+    public function record(Run $run, array $payload, ?string $deviceId = null): array
     {
-        if ($run->arena_id !== $arena->id) {
-            throw new TimingException('Run ini bukan milik arena Anda.');
-        }
-
         if (in_array($run->status, [RunStatus::Dq, RunStatus::NoShow], true)) {
             throw new TimingException("Run berstatus {$run->status->label()} tidak menerima data waktu.");
         }
@@ -59,7 +51,7 @@ class TimingService
             $laps,
         );
 
-        return DB::transaction(function () use ($run, $arena, $startedMs, $finishedMs, $laps, $deviceId) {
+        return DB::transaction(function () use ($run, $startedMs, $finishedMs, $laps, $deviceId) {
             $firstSeen = $run->timing_recorded_at === null;
 
             // First reading wins: a device that reconnects and replays its
@@ -77,21 +69,13 @@ class TimingService
 
             $stored = $this->storeLaps($run, $laps, $deviceId);
 
-            // Official time: explicit finish, else the last lap cumulative.
-            $official = $run->finished_ms ?? $run->laps()->max('cumulative_ms');
-
-            if ($official !== null) {
-                $run->official_time_ms = (int) $official;
-                $run->duration_seconds = intdiv((int) $official, 1000);
-            }
-
             $run->lap_count = $run->laps()->count() ?: $run->lap_count;
             $run->timing_recorded_at = now();
-            $run->timing_source = 'api';
+            $run->timing_source = 'device';
 
-            // A finished payload settles the run so it can be scored/published.
-            // A DNF/DQ/no-show decision made by the operator is never
-            // overwritten by timing data.
+            // A finished payload settles the run so a judge can score it and
+            // the operator can confirm the time. A DNF/DQ/no-show decision made
+            // by the operator is never overwritten by timing data.
             if ($run->finished_ms !== null && ! in_array($run->status, [RunStatus::Dnf, RunStatus::Dq, RunStatus::NoShow], true)) {
                 $run->status = RunStatus::Finished;
             } elseif ($run->started_ms !== null && in_array($run->status, [RunStatus::Scheduled, RunStatus::Called, RunStatus::Ready], true)) {
@@ -101,11 +85,12 @@ class TimingService
             $run->save();
 
             $run->writeAudit('updated', null, [
-                'official_time_ms' => $run->official_time_ms,
+                'started_ms' => $run->started_ms,
+                'finished_ms' => $run->finished_ms,
                 'lap_count' => $run->lap_count,
-            ], 'Waktu resmi diterima dari perangkat arena');
+            ], 'Waktu mentah diterima dari perangkat tim');
 
-            $this->logTelemetry($run, $arena, $startedMs, $finishedMs, $laps, $deviceId);
+            $this->logTelemetry($run, $startedMs, $finishedMs, $laps, $deviceId);
 
             $fresh = $run->fresh(['laps', 'team', 'arena']);
 
@@ -118,15 +103,66 @@ class TimingService
     }
 
     /** Record only the start signal (device sends start, then laps, then finish). */
-    public function start(Run $run, Arena $arena, int $startedMs, ?string $deviceId = null): Run
+    public function start(Run $run, int $startedMs, ?string $deviceId = null): Run
     {
-        return $this->record($run, $arena, ['started_ms' => $startedMs], $deviceId)['run'];
+        return $this->record($run, ['started_ms' => $startedMs], $deviceId)['run'];
     }
 
     /** Record a finish signal without lap detail. */
-    public function finish(Run $run, Arena $arena, int $finishedMs, ?string $deviceId = null): Run
+    public function finish(Run $run, int $finishedMs, ?string $deviceId = null): Run
     {
-        return $this->record($run, $arena, ['finished_ms' => $finishedMs], $deviceId)['run'];
+        return $this->record($run, ['finished_ms' => $finishedMs], $deviceId)['run'];
+    }
+
+    /**
+     * Accept a raw reading as the official time, optionally corrected.
+     *
+     * This is the only place `official_time_ms` is written from a device
+     * reading. The operator may pass a different value when the colour pad
+     * missed or the robot sent nonsense; `timing_source` records who supplied
+     * the number that ended up official.
+     */
+    public function confirm(Run $run, int $timeMs, ?int $operatorId = null, ?string $source = null): Run
+    {
+        if ($timeMs <= 0) {
+            throw new TimingException('Waktu resmi harus lebih besar dari 0.');
+        }
+
+        if (in_array($run->status, [RunStatus::Dq, RunStatus::NoShow], true)) {
+            throw new TimingException("Run berstatus {$run->status->label()} tidak menerima waktu resmi.");
+        }
+
+        return DB::transaction(function () use ($run, $timeMs, $operatorId, $source) {
+            // The operator supplied the number when it differs from the raw
+            // device reading, or when the robot never sent one at all.
+            $corrected = $run->finished_ms === null || $run->finished_ms !== $timeMs;
+
+            $run->official_time_ms = $timeMs;
+            $run->duration_seconds = intdiv($timeMs, 1000);
+            $run->timing_confirmed_at = now();
+            $run->timing_confirmed_by = $operatorId;
+            $run->timing_source = $source ?? ($corrected ? 'operator' : 'device');
+
+            if ($run->status !== RunStatus::Finished) {
+                $run->status = RunStatus::Finished;
+                $run->finished_at ??= now();
+            }
+
+            $run->save();
+
+            $run->writeAudit('updated', null, [
+                'official_time_ms' => $run->official_time_ms,
+                'timing_source' => $run->timing_source,
+            ], $corrected
+                ? 'Waktu resmi dikoreksi dan dikonfirmasi operator'
+                : 'Waktu resmi dikonfirmasi operator');
+
+            $fresh = $run->fresh(['laps', 'team', 'arena']);
+
+            RunStatusChanged::dispatch($fresh);
+
+            return $fresh;
+        });
     }
 
     /**
@@ -166,7 +202,7 @@ class TimingService
                 'lap_ms' => $lapMs,
                 'cumulative_ms' => $cumulative,
                 'recorded_at' => now(),
-                'source' => 'api',
+                'source' => 'device',
                 'device_id' => $deviceId,
             ]);
 
@@ -207,11 +243,12 @@ class TimingService
     /**
      * Mirror the raw payload into the supporting telemetry stream. This never
      * contributes to scores and is best-effort: a failure must not lose the
-     * official timing that was already committed.
+     * timing that was already committed.
+     *
+     * @param  array<int, array{lap_no?:int, lap_ms:int}>  $laps
      */
     private function logTelemetry(
         Run $run,
-        Arena $arena,
         ?int $startedMs,
         ?int $finishedMs,
         array $laps,
@@ -221,11 +258,12 @@ class TimingService
             TelemetryEvent::create([
                 'uuid' => (string) Str::uuid(),
                 'run_id' => $run->id,
-                'arena_id' => $arena->id,
+                'arena_id' => $run->arena_id,
+                'team_id' => $run->team_id,
                 'device_id' => $deviceId,
                 'event_type' => 'timing.record',
                 'payload' => [
-                    'arena' => $arena->code ?? $arena->name,
+                    'arena' => $run->arena?->code,
                     'started_ms' => $startedMs,
                     'finished_ms' => $finishedMs,
                     'laps' => $laps,

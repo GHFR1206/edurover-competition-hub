@@ -45,11 +45,11 @@ Akses:
 - App/publik: http://localhost:8010
 - Panel staff (Filament): http://localhost:8010/admin
 - Reverb WebSocket: ws://localhost:8090
-- API perangkat arena (ESP32): `http://localhost:8010/api/v1/arena`
+- API perangkat tim (ESP32): `http://localhost:8010/api/v1/device`
 
-Perangkat arena memakai **HTTP + kunci API**, jadi tidak ada broker atau port tambahan yang perlu
+Robot tim memakai **HTTP + kunci API**, jadi tidak ada broker atau port tambahan yang perlu
 dibuka. Bila aplikasi diakses dari jaringan lain, isi `DEVICE_API_URL` di `.env` dengan alamat
-publik agar halaman *Perangkat Arena* menampilkan base URL yang benar.
+publik agar halaman *Perangkat Tim* menampilkan base URL yang benar.
 
 ### Akun demo (password semua: `password`)
 
@@ -67,6 +67,13 @@ publik agar halaman *Perangkat Arena* menampilkan base URL yang benar.
 > diarahkan ke dasbor coach. Coach dapat membuat tim + anggota sendiri di `/coach/tim/baru`,
 > mengajukan verifikasi, dan memantau statusnya. Akun **Publik** (penonton) mendapat dasbor sendiri
 > di `/publik/dasbor`.
+
+### Kunci API robot saat demo
+
+`migrate:fresh --seed` juga menjalankan `DemoDeviceSeeder`, yang menerbitkan **satu kunci per tim**
+(24 tim) dengan format `nrb_demo_<tim>_<hash>`. Kunci dicetak di akhir proses seed dan bersifat
+deterministik, jadi bisa dipakai langsung untuk `curl` atau ditanam ke firmware. Kunci demo ini
+**jangan** dipakai di event sungguhan — terbitkan ulang dari `/event-admin/perangkat-tim`.
 >
 > **Satu sekolah = satu tim per jenjang.** Sekolah boleh mengirim tim di SD, SMP, dan SMA sekaligus,
 > tetapi maksimal satu tim di tiap jenjang. Kategori yang sudah punya tim dari sekolah tersebut tidak
@@ -137,49 +144,53 @@ Keluar) di kanan navbar.
 | Peran | Aksi |
 |---|---|
 | Coach | Daftarkan tim + anggota (`/coach/tim/baru`), tambah/hapus anggota, ajukan verifikasi dengan consent, ajukan banding |
-| Event Admin | Buat event & maju tahap, atur status kategori (sampai *semua run selesai*), pilih mode penilaian kategori (juri/waktu), tugaskan/nonaktifkan operator & juri per arena, terbitkan/putar/cabut kunci API perangkat arena, jadwalkan/ubah/batalkan sesi run |
+| Event Admin | Buat event & maju tahap, atur status kategori (sampai *semua run selesai*), pilih mode penilaian kategori (juri/waktu), tugaskan/nonaktifkan operator & juri per arena, terbitkan/putar/cabut kunci API perangkat tim, jadwalkan/ubah/batalkan sesi run |
+| Operator Arena | Panggil/siapkan/mulai/selesaikan run di arena yang ditugaskan, catat insiden, **sahkan (dan koreksi) waktu resmi** yang dikirim robot |
 | Super Admin | Verifikasi registrasi, undang pengguna, ubah peran (termasuk promosi ke Coach + sekolah), aktif/nonaktifkan akun, pengaturan platform |
 | Chief Judge | Tinjau/approve/reject/reopen skor, koreksi resmi skor beku, selesaikan banding, publikasi per kategori, terbitkan sertifikat |
 
 Publishing kategori sengaja hanya bisa dilakukan Chief Judge; Event Admin dibatasi sampai status
 *Semua Run Selesai* agar hasil tidak terbit sebelum disahkan.
 
-## API waktu arena
+## API waktu tim
 
-Perangkat arena (**ESP32**) mengirim **start, lap, finish, kejadian fisik, dan telemetri** lewat
-**HTTP** dengan kunci API. Tidak ada broker dan tidak ada port tambahan: server yang memverifikasi
-kunci dan menyimpan waktu resmi.
+Robot (**ESP32**) milik tiap tim mengirim **start, lap, finish, kejadian fisik, dan telemetri**
+lewat **HTTP** dengan kunci API. Tidak ada broker dan tidak ada port tambahan: server yang
+memverifikasi kunci dan menyimpan waktu.
 
 ### Komponen
 
 | Komponen | Peran |
 |---|---|
-| `ArenaDeviceController` (`/api/v1/arena/*`) | Menerima sinyal dari perangkat |
-| `EnsureArenaApiKey` | Memetakan kunci Bearer ke satu arena |
-| `ArenaMessageService` | Memvalidasi payload dan memanggil `TimingService` / `AchievementIngestService` |
-| Halaman *Perangkat Arena* | Event Admin menerbitkan, memutar, dan mencabut kunci |
+| `DeviceController` (`/api/v1/device/*`) | Menerima sinyal dari robot tim |
+| `EnsureDeviceApiKey` | Memetakan kunci Bearer ke satu tim |
+| `DeviceMessageService` | Memvalidasi payload dan memanggil `TimingService` / `AchievementIngestService` |
+| Halaman *Perangkat Tim* | Event Admin menerbitkan, memutar, dan mencabut kunci (per tim atau sekaligus) |
 
-Kunci per arena dikelola Event Admin di `/event-admin/perangkat-arena`. Satu arena punya satu kunci
-aktif; memutar kunci langsung menolak yang lama, dan mencabutnya menghentikan perangkat pada
-permintaan berikutnya. Hanya **hash SHA-256** kunci yang disimpan.
+Kunci per tim dikelola Event Admin di `/event-admin/perangkat-tim`. Satu tim punya satu kunci aktif;
+memutar kunci langsung menolak yang lama, dan mencabutnya menghentikan robot pada permintaan
+berikutnya. Hanya **hash SHA-256** kunci yang disimpan.
+
+Waktu yang dikirim robot adalah **usulan**: operator arena menekan *Sahkan waktu* (boleh dikoreksi)
+sebelum `official_time_ms` dipakai klasemen dan publikasi.
 
 ### Endpoint
 
-Semua permintaan membawa header `Authorization: Bearer <kunci>`. Server menentukan arena dari
+Semua permintaan membawa header `Authorization: Bearer <kunci>`. Server menentukan tim dari
 kunci tersebut, bukan dari isi payload.
 
 | Method | Path | Payload |
 |---|---|---|
-| `GET` | `/api/v1/arena/current-run` | — (run yang harus diwaktu sekarang) |
-| `POST` | `/api/v1/arena/start` | `{"run":"UUID","started_ms":0}` |
-| `POST` | `/api/v1/arena/laps` | `{"laps":[{"lap_no":1,"lap_ms":18450}]}` |
-| `POST` | `/api/v1/arena/finish` | `{"finished_ms":55210}` |
-| `POST` | `/api/v1/arena/timing` | gabungan start + lap + finish |
-| `POST` | `/api/v1/arena/events` | `{"sensor":"color","value":"purple","device_seq":1}` |
-| `POST` | `/api/v1/arena/telemetry` | `{"event":"battery","metrics":{...}}` (di balik `FEATURE_TELEMETRY`) |
+| `GET` | `/api/v1/device/current-run` | — (run tim yang harus diwaktu sekarang) |
+| `POST` | `/api/v1/device/start` | `{"run":"UUID","started_ms":0}` |
+| `POST` | `/api/v1/device/laps` | `{"laps":[{"lap_no":1,"lap_ms":18450}]}` |
+| `POST` | `/api/v1/device/finish` | `{"finished_ms":55210}` |
+| `POST` | `/api/v1/device/timing` | gabungan start + lap + finish |
+| `POST` | `/api/v1/device/events` | `{"sensor":"color","value":"purple","device_seq":1}` |
+| `POST` | `/api/v1/device/telemetry` | `{"event":"battery","metrics":{...}}` (di balik `FEATURE_TELEMETRY`) |
 
-`run` boleh dihilangkan bila arena hanya punya satu run aktif; server memakai run berjalan
-berikutnya.
+`run` boleh dihilangkan bila tim hanya punya satu run aktif; server memakai run berjalan
+berikutnya. Sinyal `start` baru diterima setelah operator menandai run **Siap**.
 
 ### Balasan
 

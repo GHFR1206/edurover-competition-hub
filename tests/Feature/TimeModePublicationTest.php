@@ -62,7 +62,7 @@ it('blocks a time-mode category when a run has no official time', function () {
     $reasons = app(PublicationService::class)->blockingReasons($this->category);
 
     expect($reasons)->toHaveCount(1)
-        ->and($reasons[0])->toContain('tanpa waktu resmi');
+        ->and($reasons[0])->toContain('belum dikonfirmasi operator');
 });
 
 it('blocks a jury-mode category while an achievement is still undecided', function () {

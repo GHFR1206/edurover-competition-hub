@@ -18,7 +18,7 @@ class TelemetryEvent extends Model
     use HasFactory, HasUuid;
 
     protected $fillable = [
-        'uuid', 'run_id', 'arena_id', 'device_id', 'event_type', 'payload',
+        'uuid', 'run_id', 'arena_id', 'team_id', 'device_id', 'event_type', 'payload',
         'occurred_at', 'received_at',
     ];
 
@@ -35,5 +35,11 @@ class TelemetryEvent extends Model
     public function run(): BelongsTo
     {
         return $this->belongsTo(Run::class);
+    }
+
+    /** @return BelongsTo<Team, TelemetryEvent> */
+    public function team(): BelongsTo
+    {
+        return $this->belongsTo(Team::class);
     }
 }

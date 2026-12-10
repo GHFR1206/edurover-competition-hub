@@ -9,27 +9,32 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
 /**
- * Credential of one arena timing device (ESP32).
+ * Credential of one team's robot (ESP32).
  *
- * Devices authenticate to `/api/v1/arena/*` with a bearer API key. Only the
+ * Devices authenticate to `/api/v1/device/*` with a bearer API key. Only the
  * SHA-256 hash of the key is stored, so the plain key is shown exactly once
  * when it is issued. Revoking sets `revoked_at`, which the middleware checks
  * on every request.
  *
- * SHA-256 (not bcrypt) is deliberate: a timing device sends several requests
- * per run and bcrypt would add hundreds of milliseconds to each one, while a
+ * The key belongs to a team, not an arena: a robot carries the key through the
+ * whole event and the arena only becomes known after the heat draw. It also
+ * keeps attribution honest -- a team's robot can only ever report its own
+ * runs, never another team's.
+ *
+ * SHA-256 (not bcrypt) is deliberate: a robot sends several requests per run
+ * and bcrypt would add hundreds of milliseconds to each one, while a
  * 48-character random key already has enough entropy to resist brute force.
  */
-class ArenaDevice extends Model
+class Device extends Model
 {
     use HasFactory, HasUuid;
 
     protected $fillable = [
-        'uuid', 'arena_id', 'name', 'username', 'api_key_hash', 'api_key_prefix',
+        'uuid', 'team_id', 'name', 'username', 'api_key_hash', 'api_key_prefix',
         'last_seen_at', 'last_auth_at', 'revoked_at', 'created_by',
     ];
 
-    protected $hidden = ['api_key_hash', 'password_hash'];
+    protected $hidden = ['api_key_hash'];
 
     protected function casts(): array
     {
@@ -40,13 +45,13 @@ class ArenaDevice extends Model
         ];
     }
 
-    /** @return BelongsTo<Arena, ArenaDevice> */
-    public function arena(): BelongsTo
+    /** @return BelongsTo<Team, Device> */
+    public function team(): BelongsTo
     {
-        return $this->belongsTo(Arena::class);
+        return $this->belongsTo(Team::class);
     }
 
-    /** @return BelongsTo<User, ArenaDevice> */
+    /** @return BelongsTo<User, Device> */
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
@@ -57,16 +62,13 @@ class ArenaDevice extends Model
         return $this->revoked_at === null;
     }
 
-    /** The username advertised to the operator, e.g. `arena-a1`. */
-    public static function usernameFor(Arena $arena): string
+    /** The username shown in the UI and audit trail, e.g. `tim-alpha-sd-1`. */
+    public static function usernameFor(Team $team): string
     {
-        $slug = Str::slug((string) ($arena->code ?: $arena->name));
+        $base = 'tim-'.Str::slug((string) ($team->short_name ?: $team->name));
+        $base = $base !== 'tim-' ? $base : 'tim-'.$team->id;
 
-        // Arena codes often already start with "arena" (ARENA-1); avoid
-        // producing "arena-arena-1".
-        $slug = preg_replace('/^arena-/', '', $slug) ?: '';
-
-        return 'arena-'.($slug !== '' ? $slug : 'x'.$arena->id);
+        return Str::limit($base, 60, '');
     }
 
     /** A new plain API key. Only its hash is stored by the caller. */
@@ -107,7 +109,7 @@ class ArenaDevice extends Model
             return null;
         }
 
-        return self::with('arena')
+        return self::with('team')
             ->where('api_key_hash', self::hashKey($plain))
             ->first();
     }

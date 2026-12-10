@@ -4,9 +4,9 @@ use App\Enums\AchievementStatus;
 use App\Enums\RunStatus;
 use App\Models\AchievementEvent;
 use App\Models\Arena;
-use App\Models\ArenaDevice;
 use App\Models\Category;
 use App\Models\Challenge;
+use App\Models\Device;
 use App\Models\Event;
 use App\Models\Run;
 use App\Models\ScoreObject;
@@ -19,11 +19,11 @@ use Database\Seeders\RolesAndPermissionsSeeder;
 use Database\Seeders\TelemetryAttributeSeeder;
 
 /**
- * HTTP transport for arena devices.
+ * HTTP transport for team robots.
  *
- * The device authenticates with a bearer API key; the arena comes from that
- * key, never from the payload. Responses keep the old MQTT `ack` shape and
- * map to HTTP status codes: accepted/ignored 200, rejected 422, retry 409.
+ * The robot authenticates with a bearer API key; the team comes from that key,
+ * never from the payload. Responses keep the old MQTT `ack` shape and map to
+ * HTTP status codes: accepted/ignored 200, rejected 422, retry 409.
  */
 beforeEach(function () {
     $this->seed(RolesAndPermissionsSeeder::class);
@@ -35,35 +35,35 @@ beforeEach(function () {
     $this->event = Event::factory()->create(['status' => 'running']);
     $this->category = Category::factory()->create(['event_id' => $this->event->id]);
     $this->arena = Arena::factory()->create(['event_id' => $this->event->id, 'code' => 'A1']);
-    $this->team = Team::factory()->create(['category_id' => $this->category->id]);
+    $this->team = Team::factory()->create(['category_id' => $this->category->id, 'short_name' => 'ALP']);
 
     $this->run = Run::factory()->create([
         'event_id' => $this->event->id,
         'category_id' => $this->category->id,
         'arena_id' => $this->arena->id,
         'team_id' => $this->team->id,
-        'status' => RunStatus::Scheduled,
+        'status' => RunStatus::Ready,
     ]);
 
-    $this->key = ArenaDevice::generateKey();
+    $this->key = Device::generateKey();
 
-    $this->device = ArenaDevice::create([
-        'arena_id' => $this->arena->id,
-        'name' => 'Perangkat A1',
-        'username' => 'arena-a1',
-        'api_key_hash' => ArenaDevice::hashKey($this->key),
-        'api_key_prefix' => ArenaDevice::prefixFor($this->key),
+    $this->device = Device::create([
+        'team_id' => $this->team->id,
+        'name' => 'Robot Alpha',
+        'username' => 'tim-alpha',
+        'api_key_hash' => Device::hashKey($this->key),
+        'api_key_prefix' => Device::prefixFor($this->key),
     ]);
 
     $this->api = fn (string $path, array $payload = []) => $this->withHeader('Authorization', 'Bearer '.$this->key)
-        ->postJson("/api/v1/arena/{$path}", $payload);
+        ->postJson("/api/v1/device/{$path}", $payload);
 });
 
 /* ------------------------------------------------------------ authentication */
 
 it('accepts a valid API key and touches last_seen_at', function () {
     $this->withHeader('Authorization', 'Bearer '.$this->key)
-        ->getJson('/api/v1/arena/current-run')
+        ->getJson('/api/v1/device/current-run')
         ->assertOk()
         ->assertJson(['ok' => true, 'outcome' => 'accepted']);
 
@@ -71,14 +71,14 @@ it('accepts a valid API key and touches last_seen_at', function () {
 });
 
 it('rejects a missing API key', function () {
-    $this->getJson('/api/v1/arena/current-run')
+    $this->getJson('/api/v1/device/current-run')
         ->assertStatus(401)
         ->assertJson(['ok' => false]);
 });
 
 it('rejects an unknown API key', function () {
     $this->withHeader('Authorization', 'Bearer nrb_tidak-ada')
-        ->getJson('/api/v1/arena/current-run')
+        ->getJson('/api/v1/device/current-run')
         ->assertStatus(401);
 });
 
@@ -86,42 +86,48 @@ it('rejects a revoked key', function () {
     $this->device->update(['revoked_at' => now()]);
 
     $this->withHeader('Authorization', 'Bearer '.$this->key)
-        ->getJson('/api/v1/arena/current-run')
+        ->getJson('/api/v1/device/current-run')
         ->assertStatus(401);
-});
-
-it('rejects a device whose arena is inactive', function () {
-    $this->arena->update(['is_active' => false]);
-
-    $this->withHeader('Authorization', 'Bearer '.$this->key)
-        ->getJson('/api/v1/arena/current-run')
-        ->assertStatus(403);
 });
 
 /* --------------------------------------------------------------- current run */
 
-it('returns the current run with laps', function () {
+it('returns the team current run with laps and start gate', function () {
     $response = $this->withHeader('Authorization', 'Bearer '.$this->key)
-        ->getJson('/api/v1/arena/current-run')
+        ->getJson('/api/v1/device/current-run')
         ->assertOk();
 
     expect($response->json('run.id'))->toBe($this->run->uuid)
-        ->and($response->json('run.status'))->toBe('scheduled')
-        ->and($response->json('arena.code'))->toBe('A1');
+        ->and($response->json('run.status'))->toBe('ready')
+        ->and($response->json('team.short_name'))->toBe('ALP')
+        ->and($response->json('accepts_start'))->toBeTrue();
 });
 
-it('returns a null run when the arena has nothing scheduled', function () {
+it('returns a null run when the team has nothing scheduled', function () {
     $this->run->update(['status' => RunStatus::Finished]);
 
     $this->withHeader('Authorization', 'Bearer '.$this->key)
-        ->getJson('/api/v1/arena/current-run')
+        ->getJson('/api/v1/device/current-run')
         ->assertOk()
-        ->assertJsonPath('run', null);
+        ->assertJsonPath('run', null)
+        ->assertJsonPath('accepts_start', false);
+});
+
+it('finds a run on another arena by team, not by arena', function () {
+    $otherArena = Arena::factory()->create(['event_id' => $this->event->id, 'code' => 'C3']);
+    $this->run->update(['arena_id' => $otherArena->id]);
+
+    $response = $this->withHeader('Authorization', 'Bearer '.$this->key)
+        ->getJson('/api/v1/device/current-run')
+        ->assertOk();
+
+    expect($response->json('run.id'))->toBe($this->run->uuid)
+        ->and($response->json('run.arena'))->toBe('C3');
 });
 
 /* ------------------------------------------------------------- timing flow */
 
-it('records start, laps and finish and settles the run', function () {
+it('records start, laps and finish without making the time official', function () {
     ($this->api)('start', ['run' => $this->run->uuid, 'started_ms' => 0])
         ->assertOk()
         ->assertJson(['ok' => true, 'outcome' => 'accepted']);
@@ -137,15 +143,18 @@ it('records start, laps and finish and settles the run', function () {
     $response = ($this->api)('finish', ['run' => $this->run->uuid, 'finished_ms' => 26_000])
         ->assertOk();
 
+    // A team holds its own key, so the robot may only propose a time.
     expect($response->json('outcome'))->toBe('accepted')
-        ->and($response->json('run.official_time_ms'))->toBe(26_000);
+        ->and($response->json('run.official_time_ms'))->toBeNull()
+        ->and($response->json('run.timing_confirmed'))->toBeFalse();
 
     $run = $this->run->fresh();
 
     expect($run->status)->toBe(RunStatus::Finished)
-        ->and($run->official_time_ms)->toBe(26_000)
-        ->and($run->duration_seconds)->toBe(26)
-        ->and($run->timing_source)->toBe('api')
+        ->and($run->finished_ms)->toBe(26_000)
+        ->and($run->official_time_ms)->toBeNull()
+        ->and($run->timing_confirmed_at)->toBeNull()
+        ->and($run->timing_source)->toBe('device')
         ->and($run->laps)->toHaveCount(2)
         ->and($run->laps->last()->cumulative_ms)->toBe(25_500);
 });
@@ -158,11 +167,12 @@ it('accepts a one-shot timing payload', function () {
         'laps' => [['lap_ms' => 20_000], ['lap_ms' => 21_250]],
     ])->assertOk();
 
-    expect($response->json('run.official_time_ms'))->toBe(41_250)
-        ->and($response->json('run.lap_count'))->toBe(2);
+    expect($response->json('run.finished_ms'))->toBe(41_250)
+        ->and($response->json('run.lap_count'))->toBe(2)
+        ->and($response->json('run.official_time_ms'))->toBeNull();
 });
 
-it('falls back to the arena current run when no run id is given', function () {
+it('falls back to the team current run when no run id is given', function () {
     $response = ($this->api)('start', ['started_ms' => 0])->assertOk();
 
     expect($response->json('run_id'))->toBe($this->run->uuid);
@@ -176,13 +186,13 @@ it('is idempotent when the device replays its buffer', function () {
         ->assertOk();
 
     expect($replay->json('first_seen'))->toBeFalse()
-        ->and($replay->json('run.official_time_ms'))->toBe(30_000);
+        ->and($replay->json('run.finished_ms'))->toBe(30_000);
 
     // A conflicting later reading never overwrites the first one.
     ($this->api)('finish', ['run' => $this->run->uuid, 'finished_ms' => 12_000])
         ->assertStatus(422);
 
-    expect($this->run->fresh()->official_time_ms)->toBe(30_000);
+    expect($this->run->fresh()->finished_ms)->toBe(30_000);
 });
 
 it('rejects a new reading for an already finished run', function () {
@@ -205,29 +215,50 @@ it('keeps lap numbers unique on retry', function () {
     expect($this->run->fresh()->laps)->toHaveCount(1);
 });
 
+/* ------------------------------------------------------------- start gate */
+
+it('asks the robot to retry while the run is still scheduled', function () {
+    $this->run->update(['status' => RunStatus::Scheduled]);
+
+    ($this->api)('start', ['run' => $this->run->uuid, 'started_ms' => 0])
+        ->assertStatus(409)
+        ->assertJson(['outcome' => 'retry']);
+
+    expect($this->run->fresh()->status)->toBe(RunStatus::Scheduled)
+        ->and($this->run->fresh()->started_ms)->toBeNull();
+});
+
+it('accepts a start once the operator marks the run ready', function () {
+    $this->run->update(['status' => RunStatus::Ready]);
+
+    ($this->api)('start', ['run' => $this->run->uuid, 'started_ms' => 0])->assertOk();
+
+    expect($this->run->fresh()->status)->toBe(RunStatus::Running);
+});
+
 /* ---------------------------------------------------------------- isolation */
 
-it('never lets one arena write into another arena run', function () {
-    $otherArena = Arena::factory()->create(['event_id' => $this->event->id, 'code' => 'B2']);
+it('never lets one team write into another team run', function () {
+    $otherTeam = Team::factory()->create(['category_id' => $this->category->id]);
     $otherRun = Run::factory()->create([
         'event_id' => $this->event->id,
         'category_id' => $this->category->id,
-        'arena_id' => $otherArena->id,
-        'team_id' => $this->team->id,
-        'attempt_no' => 2,
+        'arena_id' => $this->arena->id,
+        'team_id' => $otherTeam->id,
+        'status' => RunStatus::Ready,
     ]);
 
     ($this->api)('finish', ['run' => $otherRun->uuid, 'finished_ms' => 10_000])
         ->assertStatus(422)
         ->assertJson([
             'outcome' => 'rejected',
-            'error' => 'Tidak ada run aktif di arena ini.',
+            'error' => 'Tidak ada run aktif untuk tim ini.',
         ]);
 
-    expect($otherRun->fresh()->official_time_ms)->toBeNull();
+    expect($otherRun->fresh()->finished_ms)->toBeNull();
 });
 
-it('asks the device to retry when the arena has no live run', function () {
+it('asks the device to retry when the team has no live run', function () {
     $this->run->update(['status' => RunStatus::Finished]);
 
     ($this->api)('finish', ['finished_ms' => 10_000])
@@ -245,7 +276,7 @@ it('rejects an invalid timing payload', function () {
 });
 
 it('rejects malformed JSON', function () {
-    $this->call('POST', '/api/v1/arena/finish', [], [], [], [
+    $this->call('POST', '/api/v1/device/finish', [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_AUTHORIZATION' => 'Bearer '.$this->key,
     ], '{bukan json')
@@ -298,9 +329,21 @@ it('stores telemetry when the feature flag is on', function () {
 
     expect($event)->not->toBeNull()
         ->and($event->event_type)->toBe('device.battery')
+        ->and($event->team_id)->toBe($this->team->id)
         ->and($event->arena_id)->toBe($this->arena->id)
         ->and($event->run_id)->toBe($this->run->id)
         ->and($event->payload['metrics']['volt'])->toBe(7.4);
+});
+
+it('keeps telemetry attributable to the team without a live run', function () {
+    config()->set('nanorobotic.telemetry_enabled', true);
+    $this->run->update(['status' => RunStatus::Finished]);
+
+    ($this->api)('telemetry', ['event' => 'battery', 'metrics' => ['volt' => 7.2]])
+        ->assertOk();
+
+    expect(TelemetryEvent::first()->team_id)->toBe($this->team->id)
+        ->and(TelemetryEvent::first()->arena_id)->toBeNull();
 });
 
 /* ------------------------------------------------------- achievement events */
@@ -327,6 +370,7 @@ it('maps a robot event to a score object and opens it for voting', function () {
     $event = AchievementEvent::firstOrFail();
 
     expect($event->run_id)->toBe($this->run->id)
+        ->and($event->arena_id)->toBe($this->arena->id)
         ->and($event->score_object_id)->toBe($object->id)
         ->and($event->status)->toBe(AchievementStatus::Pending)
         ->and($event->source)->toBe('robot')
@@ -353,7 +397,26 @@ it('treats a redelivery as already received', function () {
     expect(AchievementEvent::count())->toBe(1);
 });
 
-it('rejects an event when the arena has no live run', function () {
+it('keeps two robots of one team apart by their device label', function () {
+    $this->run->update(['status' => RunStatus::Running]);
+    $challenge = Challenge::factory()->create(['category_id' => $this->category->id]);
+    $attribute = TelemetryAttribute::where('sensor', 'color')->where('value', 'purple')->firstOrFail();
+    ScoreObject::factory()->create([
+        'challenge_id' => $challenge->id,
+        'telemetry_attribute_id' => $attribute->id,
+    ]);
+
+    // Both robots count from 1; the device label keeps the sequences apart.
+    ($this->api)('events', ['sensor' => 'color', 'value' => 'purple', 'device_seq' => 1, 'device' => 'robot-a'])
+        ->assertOk();
+    ($this->api)('events', ['sensor' => 'color', 'value' => 'purple', 'device_seq' => 1, 'device' => 'robot-b'])
+        ->assertOk()
+        ->assertJson(['outcome' => 'accepted']);
+
+    expect(AchievementEvent::count())->toBe(2);
+});
+
+it('rejects an event when the team has no live run', function () {
     $this->run->update(['status' => RunStatus::Finished]);
 
     ($this->api)('events', ['sensor' => 'color', 'value' => 'purple', 'device_seq' => 1])
@@ -369,6 +432,26 @@ it('rejects an event for a settled run even when its uuid is sent', function () 
 
     ($this->api)('events', [
         'run' => $this->run->uuid,
+        'sensor' => 'color',
+        'value' => 'purple',
+        'device_seq' => 1,
+    ])->assertStatus(422);
+
+    expect(AchievementEvent::count())->toBe(0);
+});
+
+it('rejects an event aimed at another team run', function () {
+    $otherTeam = Team::factory()->create(['category_id' => $this->category->id]);
+    $otherRun = Run::factory()->create([
+        'event_id' => $this->event->id,
+        'category_id' => $this->category->id,
+        'arena_id' => $this->arena->id,
+        'team_id' => $otherTeam->id,
+        'status' => RunStatus::Running,
+    ]);
+
+    ($this->api)('events', [
+        'run' => $otherRun->uuid,
         'sensor' => 'color',
         'value' => 'purple',
         'device_seq' => 1,
@@ -438,23 +521,23 @@ it('throttles a single device without capping another', function () {
     ($this->api)('start', ['started_ms' => 0])->assertStatus(429);
 
     // A second device (its own key) is unaffected.
-    $otherKey = ArenaDevice::generateKey();
-    ArenaDevice::create([
-        'arena_id' => $this->arena->id,
-        'name' => 'Perangkat A1b',
-        'username' => 'arena-a1b',
-        'api_key_hash' => ArenaDevice::hashKey($otherKey),
-        'api_key_prefix' => ArenaDevice::prefixFor($otherKey),
+    $otherKey = Device::generateKey();
+    Device::create([
+        'team_id' => $this->team->id,
+        'name' => 'Robot Alpha 2',
+        'username' => 'tim-alpha-2',
+        'api_key_hash' => Device::hashKey($otherKey),
+        'api_key_prefix' => Device::prefixFor($otherKey),
     ]);
 
     $this->withHeader('Authorization', 'Bearer '.$otherKey)
-        ->postJson('/api/v1/arena/start', ['started_ms' => 0])
+        ->postJson('/api/v1/device/start', ['started_ms' => 0])
         ->assertOk();
 });
 
 /* ------------------------------------------------------ credential management */
 
-it('lets an event admin issue and revoke a device key', function () {
+it('lets an event admin issue and revoke a team key', function () {
     $admin = User::factory()->create();
     $admin->assignRole('event_admin');
 
@@ -463,29 +546,29 @@ it('lets an event admin issue and revoke a device key', function () {
         ->assertOk();
 
     $this->actingAs($admin)
-        ->post(route('eventadmin.devices.store', $this->arena))
+        ->post(route('eventadmin.devices.store', $this->team))
         ->assertRedirect(route('eventadmin.devices.index'))
-        ->assertSessionHas('plain_key');
+        ->assertSessionHas('issued_keys');
 
-    $this->arena->refresh();
-    $device = $this->arena->activeDevice;
-    $key = session('plain_key');
+    $team = $this->team->fresh();
+    $device = $team->activeDevice();
+    $key = session('issued_keys')[0]['key'];
 
     expect($device)->not->toBeNull()
-        ->and($device->username)->toBe(session('plain_username'))
+        ->and($device->username)->toBe(session('issued_keys')[0]['username'])
         ->and($device->verifyApiKey($key))->toBeTrue()
         ->and($device->api_key_hash)->toBe(hash('sha256', $key));
 
     // The issued key actually authenticates against the device API.
     $this->withHeader('Authorization', 'Bearer '.$key)
-        ->getJson('/api/v1/arena/current-run')
+        ->getJson('/api/v1/device/current-run')
         ->assertOk();
 
     $this->actingAs($admin)
-        ->delete(route('eventadmin.devices.destroy', $this->arena))
+        ->delete(route('eventadmin.devices.destroy', $this->team))
         ->assertRedirect(route('eventadmin.devices.index'));
 
-    expect($this->arena->fresh()->active_device_id)->toBeNull()
+    expect($team->activeDevice())->toBeNull()
         ->and($device->fresh()->revoked_at)->not->toBeNull();
 });
 
@@ -493,43 +576,42 @@ it('rotating a key invalidates the previous one', function () {
     $admin = User::factory()->create();
     $admin->assignRole('event_admin');
 
-    $this->actingAs($admin)->post(route('eventadmin.devices.store', $this->arena));
-    $firstKey = session('plain_key');
+    $this->actingAs($admin)->post(route('eventadmin.devices.store', $this->team));
+    $firstKey = session('issued_keys')[0]['key'];
 
-    $this->actingAs($admin)->post(route('eventadmin.devices.store', $this->arena));
-    $secondKey = session('plain_key');
+    $this->actingAs($admin)->post(route('eventadmin.devices.store', $this->team));
+    $secondKey = session('issued_keys')[0]['key'];
 
     expect($secondKey)->not->toBe($firstKey);
 
     $this->withHeader('Authorization', 'Bearer '.$firstKey)
-        ->getJson('/api/v1/arena/current-run')
+        ->getJson('/api/v1/device/current-run')
         ->assertStatus(401);
 
     $this->withHeader('Authorization', 'Bearer '.$secondKey)
-        ->getJson('/api/v1/arena/current-run')
+        ->getJson('/api/v1/device/current-run')
         ->assertOk();
 });
 
-it('issues a key for an arena without a code', function () {
+it('issues keys for every team in one action', function () {
     $admin = User::factory()->create();
     $admin->assignRole('event_admin');
 
-    $noCode = Arena::factory()->create([
-        'event_id' => $this->event->id,
-        'code' => null,
-        'name' => 'Arena Latihan',
-    ]);
+    Team::factory()->count(3)->create(['category_id' => $this->category->id]);
 
     $this->actingAs($admin)
-        ->post(route('eventadmin.devices.store', $noCode))
+        ->post(route('eventadmin.devices.store-all'))
         ->assertRedirect(route('eventadmin.devices.index'))
-        ->assertSessionHas('plain_key');
+        ->assertSessionHas('issued_keys', fn ($keys) => count($keys) === 4);
 
-    $device = $noCode->fresh()->activeDevice;
+    expect(Device::whereNull('revoked_at')->count())->toBe(4);
 
-    expect($device)->not->toBeNull()
-        ->and($device->username)->toBe('arena-latihan')
-        ->and($device->verifyApiKey(session('plain_key')))->toBeTrue();
+    // Every issued key authenticates.
+    foreach (session('issued_keys') as $item) {
+        $this->withHeader('Authorization', 'Bearer '.$item['key'])
+            ->getJson('/api/v1/device/current-run')
+            ->assertOk();
+    }
 });
 
 it('blocks a non event admin from issuing keys', function () {
@@ -537,13 +619,13 @@ it('blocks a non event admin from issuing keys', function () {
     $coach->assignRole('coach');
 
     $this->actingAs($coach)
-        ->post(route('eventadmin.devices.store', $this->arena))
+        ->post(route('eventadmin.devices.store', $this->team))
         ->assertForbidden();
 });
 
 /* ------------------------------------------------------- time-based standings */
 
-it('ranks a time-mode category by the fastest official run', function () {
+it('ranks a time-mode category by the fastest confirmed run', function () {
     $this->category->update(['scoring_mode' => 'time']);
 
     $slowTeam = Team::factory()->create(['category_id' => $this->category->id]);
@@ -584,6 +666,6 @@ it('refuses to start a second run while another is running in the arena', functi
         ->assertStatus(422)
         ->assertJson(['outcome' => 'rejected']);
 
-    expect($this->run->fresh()->status)->toBe(RunStatus::Scheduled)
+    expect($this->run->fresh()->status)->toBe(RunStatus::Ready)
         ->and($otherRun->fresh()->status)->toBe(RunStatus::Running);
 });

@@ -40,7 +40,7 @@ it('clears timing and laps when the operator prepares a re-run', function () {
         'official_time_ms' => 42_000,
         'lap_count' => 2,
         'timing_recorded_at' => now(),
-        'timing_source' => 'api',
+        'timing_source' => 'device',
         'started_at' => now()->subMinutes(5),
         'finished_at' => now()->subMinutes(2),
         'duration_seconds' => 42,

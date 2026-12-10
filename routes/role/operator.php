@@ -8,6 +8,7 @@ Route::get('/dashboard', [ArenaController::class, 'dashboard'])->name('dashboard
 Route::get('/arena', [ArenaController::class, 'index'])->name('arenas.index');
 Route::get('/arena/{arena:uuid}', [ArenaController::class, 'show'])->name('arenas.show');
 Route::patch('/run/{run:uuid}/status', [ArenaController::class, 'updateRunStatus'])->name('runs.status');
+Route::patch('/run/{run:uuid}/waktu', [ArenaController::class, 'confirmTiming'])->name('runs.confirm-timing');
 
 Route::get('/insiden', [IncidentController::class, 'index'])->name('incidents.index');
 Route::post('/insiden', [IncidentController::class, 'store'])->name('incidents.store');

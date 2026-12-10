@@ -15,7 +15,7 @@ audit trail, dan export kurasi.
 | Halaman juri | Livewire 3, tablet-first (terpisah dari Filament) |
 | Publik & tim | Blade + Livewire 3 + Tailwind |
 | Realtime | Laravel Reverb + Echo (PRIVATE channel `team.{id}`) |
-| Perangkat arena | **HTTP + kunci API** (`/api/v1/arena/*`) untuk ESP32 |
+| Perangkat tim | **HTTP + kunci API** (`/api/v1/device/*`) untuk robot ESP32 |
 | Queue | database (redis-ready) |
 | Storage | filesystem disk (S3-ready) |
 | Test | Pest 4 |
@@ -55,7 +55,7 @@ docker/
 - **Approvals**: `result_approvals`, `appeals`, `category_publications`
 - **Evidence & audit**: `evidence_files`, `incident_reports`, `audit_logs` (append-only), `certificates`
 - **Telemetry**: `telemetry_events` (data pendukung, tidak masuk skor)
-- **Perangkat arena**: `arena_devices` (kunci API per arena) → `arenas.active_device_id`
+- **Perangkat tim**: `devices` (kunci API per tim) → `teams`; waktu resmi disahkan operator lewat `runs.timing_confirmed_at`
 
 ## Status
 
@@ -73,32 +73,37 @@ docker/
 4. **PII** — NISN encrypted + hidden, tidak muncul di audit/export publik.
 5. **Visibilitas hasil** — diterapkan di Fase 6 (private channel, guest hanya pasca-Publish).
 6. **Telemetry** — di balik flag `FEATURE_TELEMETRY` (default OFF), tidak mempengaruhi nilai resmi.
-7. **Perangkat arena** — kunci API terikat ke satu arena; payload tidak pernah menyebut arena,
-   dan kunci yang dicabut ditolak pada permintaan berikutnya.
+7. **Perangkat tim** — kunci API terikat ke satu tim; payload tidak pernah menyebut tim maupun
+   arena, dan kunci yang dicabut ditolak pada permintaan berikutnya.
 
 ## Jalur data waktu (HTTP)
 
 ```
-ESP32 ──HTTPS + Bearer key──▶ POST /api/v1/arena/{start|laps|finish|timing|events|telemetry}
+ESP32 ──HTTPS + Bearer key──▶ POST /api/v1/device/{start|laps|finish|timing|events|telemetry}
                                      │
                                      ▼
-                            EnsureArenaApiKey
-                                     │  kunci → arena_devices → arena
+                            EnsureDeviceApiKey
+                                     │  kunci → devices → tim
                                      ▼
-                            ArenaDeviceController
+                            DeviceController
                                      │
                                      ▼
-                            ArenaMessageService
+                            DeviceMessageService
                                      │
-                                     ├─▶ TimingService ──▶ runs / run_laps (waktu resmi)
+                                     ├─▶ TimingService ──▶ runs / run_laps (waktu mentah)
                                      ├─▶ AchievementIngestService ──▶ achievement_events (voting)
                                      ├─▶ telemetry_events (pendukung, feature-flagged)
                                      └─▶ RunStatusChanged ──▶ Reverb (papan live)
 ```
 
-Arena ditentukan oleh kunci, bukan payload: perangkat tidak bisa menulis ke arena lain. Badan
-balasan memakai dokumen `ack` (`ok`, `outcome`, `error`) dan dipetakan ke status HTTP
-(`200` accepted/ignored, `422` rejected, `409` retry, `401`/`403`/`429` untuk auth/arena/throttle).
+Tim ditentukan oleh kunci, bukan payload: robot tidak bisa menulis ke run tim lain. Arena dibaca
+dari run. Badan balasan memakai dokumen `ack` (`ok`, `outcome`, `error`) dan dipetakan ke status
+HTTP (`200` accepted/ignored, `422` rejected, `409` retry, `401`/`403`/`429` untuk auth/throttle).
+
+`TimingService` menyimpan bacaan **mentah** (`started_ms`, `finished_ms`, lap). `official_time_ms`
+baru diisi saat operator menekan *Sahkan waktu* (`TimingService::confirm()`), karena kunci ada di
+tangan tim. Publikasi kategori mode waktu diblokir selama masih ada run selesai yang belum
+dikonfirmasi.
 
 ## Menjalankan
 

@@ -2,22 +2,22 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\ArenaDevice;
+use App\Models\Device;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Authenticates an arena timing device with a bearer API key.
+ * Authenticates a team's robot with a bearer API key.
  *
- * The device row determines the arena; the request body never does. A device
- * can therefore only ever report for its own arena, the same isolation the
- * MQTT topic gave us.
+ * The device row determines the team; the request body never does. A robot can
+ * therefore only ever report for its own team's runs -- the same isolation the
+ * MQTT topic gave us, but scoped to the party that actually owns the robot.
  *
  * `last_seen_at` is refreshed at most once a minute so a device that sends a
  * few events per second does not turn every request into a write.
  */
-class EnsureArenaApiKey
+class EnsureDeviceApiKey
 {
     public function handle(Request $request, Closure $next): Response
     {
@@ -27,7 +27,7 @@ class EnsureArenaApiKey
             return $this->deny('Kunci API perangkat tidak dikirim.', 401);
         }
 
-        $device = ArenaDevice::findByApiKey($plain);
+        $device = Device::findByApiKey($plain);
 
         if (! $device) {
             return $this->deny('Kunci API perangkat tidak valid.', 401);
@@ -37,8 +37,8 @@ class EnsureArenaApiKey
             return $this->deny('Kunci API perangkat sudah dicabut.', 401);
         }
 
-        if (! $device->arena || ! $device->arena->is_active) {
-            return $this->deny('Arena sedang nonaktif.', 403);
+        if (! $device->team) {
+            return $this->deny('Kunci API tidak terhubung ke tim mana pun.', 403);
         }
 
         if ($device->last_seen_at === null || $device->last_seen_at->lt(now()->subMinute())) {
@@ -46,7 +46,7 @@ class EnsureArenaApiKey
         }
 
         // Controllers read these instead of trusting any client-supplied id.
-        $request->attributes->set('arena', $device->arena);
+        $request->attributes->set('team', $device->team);
         $request->attributes->set('device', $device);
 
         return $next($request);

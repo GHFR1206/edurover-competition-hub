@@ -52,6 +52,27 @@ class Team extends Model
         return $this->hasMany(Run::class);
     }
 
+    /** @return HasMany<Device> */
+    public function devices(): HasMany
+    {
+        return $this->hasMany(Device::class);
+    }
+
+    /**
+     * The robot credential currently in use for this team.
+     *
+     * One key per team is the supported model: a team may bring several
+     * robots, but they share one key and identify themselves with the
+     * `device` label in the payload.
+     */
+    public function activeDevice(): ?Device
+    {
+        return $this->devices()
+            ->whereNull('revoked_at')
+            ->latest('id')
+            ->first();
+    }
+
     /** @return HasMany<Certificate> */
     public function certificates(): HasMany
     {
