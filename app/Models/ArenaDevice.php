@@ -11,21 +11,25 @@ use Illuminate\Support\Str;
 /**
  * Credential of one arena timing device (ESP32).
  *
- * The broker verifies `username`/`password` against this row via
- * `/api/mqtt/auth`. Only a hash is stored; the plain key is shown once when
- * it is issued. Revoking sets `revoked_at`, which the broker sees on the next
- * authentication.
+ * Devices authenticate to `/api/v1/arena/*` with a bearer API key. Only the
+ * SHA-256 hash of the key is stored, so the plain key is shown exactly once
+ * when it is issued. Revoking sets `revoked_at`, which the middleware checks
+ * on every request.
+ *
+ * SHA-256 (not bcrypt) is deliberate: a timing device sends several requests
+ * per run and bcrypt would add hundreds of milliseconds to each one, while a
+ * 48-character random key already has enough entropy to resist brute force.
  */
 class ArenaDevice extends Model
 {
     use HasFactory, HasUuid;
 
     protected $fillable = [
-        'uuid', 'arena_id', 'name', 'username', 'password_hash',
-        'password_prefix', 'last_seen_at', 'last_auth_at', 'revoked_at', 'created_by',
+        'uuid', 'arena_id', 'name', 'username', 'api_key_hash', 'api_key_prefix',
+        'last_seen_at', 'last_auth_at', 'revoked_at', 'created_by',
     ];
 
-    protected $hidden = ['password_hash'];
+    protected $hidden = ['api_key_hash', 'password_hash'];
 
     protected function casts(): array
     {
@@ -65,8 +69,46 @@ class ArenaDevice extends Model
         return 'arena-'.($slug !== '' ? $slug : 'x'.$arena->id);
     }
 
-    public function verifyPassword(string $plain): bool
+    /** A new plain API key. Only its hash is stored by the caller. */
+    public static function generateKey(): string
     {
-        return password_verify($plain, $this->password_hash);
+        return 'nrb_'.Str::random(48);
+    }
+
+    public static function hashKey(string $plain): string
+    {
+        return hash('sha256', $plain);
+    }
+
+    /** First characters of a key, shown in the UI so a key can be recognised. */
+    public static function prefixFor(string $plain): string
+    {
+        return Str::substr($plain, 0, 8).'…';
+    }
+
+    public function verifyApiKey(string $plain): bool
+    {
+        if (! is_string($this->api_key_hash) || $this->api_key_hash === '') {
+            return false;
+        }
+
+        return hash_equals($this->api_key_hash, self::hashKey($plain));
+    }
+
+    /**
+     * Resolve a device from a bearer token.
+     *
+     * Lookup is by hash, so the index does the work and no timing-safe
+     * comparison over every row is needed.
+     */
+    public static function findByApiKey(string $plain): ?self
+    {
+        if ($plain === '') {
+            return null;
+        }
+
+        return self::with('arena')
+            ->where('api_key_hash', self::hashKey($plain))
+            ->first();
     }
 }

@@ -1,7 +1,7 @@
 <?php
 
+use App\Http\Middleware\EnsureArenaApiKey;
 use App\Http\Middleware\EnsureEmailIsVerifiedWhenRequired;
-use App\Http\Middleware\EnsureMqttBroker;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\EnsureUserIsActive;
 use Illuminate\Foundation\Application;
@@ -22,18 +22,18 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => EnsureUserHasRole::class,
             'active' => EnsureUserIsActive::class,
             'verified.setting' => EnsureEmailIsVerifiedWhenRequired::class,
-            'mqtt.broker' => EnsureMqttBroker::class,
+            'device.key' => EnsureArenaApiKey::class,
         ]);
 
         $middleware->web(append: [
             EnsureUserIsActive::class,
         ]);
 
-        // The only API is the broker-facing MQTT auth/ACL endpoints. Arena
-        // devices send timing over MQTT, never over HTTP.
+        // The only API is the device-facing one. Arena devices authenticate
+        // with a bearer key and send timing/events over HTTP.
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        // The broker API is machine-to-machine: always answer with JSON, even
+        // The device API is machine-to-machine: always answer with JSON, even
         // when the client forgets `Accept: application/json`.
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),

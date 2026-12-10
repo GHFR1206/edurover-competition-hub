@@ -1,24 +1,29 @@
 <?php
 
-use App\Http\Controllers\Api\MqttAuthController;
+use App\Http\Controllers\Api\ArenaDeviceController;
 use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| Broker API
+| Device API
 |--------------------------------------------------------------------------
-| Machine-to-machine only. The Mosquitto broker calls these endpoints through
-| the mosquitto-go-auth plugin to authenticate ESP32 timing devices and to
-| authorise their topics. Nothing here is used by a browser.
+| Machine-to-machine only: ESP32 timing devices talk to the site over HTTP
+| with a bearer API key. Nothing here is used by a browser.
 |
-| Timing data itself never travels over HTTP -- devices publish it to the
-| broker. Every broker request arrives from the same IP, so per-IP throttling
-| would cap the whole event; `mqtt.broker` restricts the endpoints to the
-| broker's address instead (set `MQTT_AUTH_ALLOWED_IPS` when exposed).
+| The API key resolves to exactly one arena, so a device can only ever report
+| for its own arena -- the payload never names an arena. Every response body
+| keeps the shape of the old MQTT `ack` document (`ok`, `outcome`, `error`).
+|
+| Rate limiting is per device (see `ArenaDeviceController`), not per IP:
+| several robots may share one hotspot address.
 */
 
-Route::middleware('mqtt.broker')->prefix('mqtt')->group(function () {
-    Route::post('/auth', [MqttAuthController::class, 'authenticate']);
-    Route::post('/superuser', [MqttAuthController::class, 'superuser']);
-    Route::post('/acl', [MqttAuthController::class, 'acl']);
+Route::middleware('device.key')->prefix('v1/arena')->group(function () {
+    Route::get('/current-run', [ArenaDeviceController::class, 'currentRun']);
+    Route::post('/start', [ArenaDeviceController::class, 'start']);
+    Route::post('/laps', [ArenaDeviceController::class, 'laps']);
+    Route::post('/finish', [ArenaDeviceController::class, 'finish']);
+    Route::post('/timing', [ArenaDeviceController::class, 'oneShot']);
+    Route::post('/events', [ArenaDeviceController::class, 'events']);
+    Route::post('/telemetry', [ArenaDeviceController::class, 'telemetry']);
 });

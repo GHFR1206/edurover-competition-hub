@@ -20,75 +20,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | MQTT broker (arena devices)
+    | Arena device API (HTTP)
     |--------------------------------------------------------------------------
-    | ESP32 timing devices talk to the site over MQTT only -- there is no HTTP
-    | API for devices. The broker authenticates every client through
-    | `/api/mqtt/auth`, backed by the `arena_devices` table, so a key can be
-    | issued or revoked per arena from the web UI.
+    | ESP32 timing devices talk to the site over HTTPS with a bearer API key.
+    | The key resolves to exactly one arena (see `arena_devices`), so a device
+    | can only report for its own arena; keys are issued and revoked from the
+    | web UI.
     |
-    | `enabled` gates the web subscriber. When it is off (default in tests)
-    | nothing connects to the broker, but `MqttMessageHandler` can still be
-    | called directly.
+    | `device_rate_limit` caps requests per device per minute. It is keyed on
+    | the device, not the IP: several robots may share one hotspot address, so
+    | a per-IP cap would throttle the whole event.
     */
-    'mqtt' => [
-        'enabled' => (bool) env('MQTT_ENABLED', false),
+    'device_rate_limit' => (int) env('DEVICE_API_RATE_LIMIT', 120),
 
-        'host' => env('MQTT_HOST', 'mqtt'),
-
-        'port' => (int) env('MQTT_PORT', 1883),
-
-        'client_id' => env('MQTT_CLIENT_ID', 'nanorobotic-hub'),
-
-        /*
-        | Broker account used by the hub itself (subscriber + publisher). It is
-        | the only identity allowed to read every arena; devices get their own
-        | per-arena credential from the web UI.
-        */
-        'username' => env('MQTT_USERNAME', 'hub'),
-        'password' => env('MQTT_PASSWORD', ''),
-
-        /*
-        | Brute-force guard for `/api/mqtt/auth`. The broker sends every request
-        | from one IP, so the limiter keys on IP + username: a single bad
-        | device is throttled without capping the whole event.
-        */
-        'auth_rate_limit' => (int) env('MQTT_AUTH_RATE_LIMIT', 60),
-
-        /*
-        | Topic namespace. A device may only publish below
-        | `arena/{arena-uuid}/...` and read `arena/{arena-uuid}/#`, so the
-        | prefix plus the UUID is the isolation boundary.
-        */
-        'topic_prefix' => env('MQTT_TOPIC_PREFIX', 'arena'),
-
-        'qos' => 1,
-
-        /*
-        | Long-running subscriber resilience: reconnect backoff.
-        */
-        'reconnect_seconds' => (int) env('MQTT_RECONNECT_SECONDS', 5),
-
-        'keepalive_seconds' => (int) env('MQTT_KEEPALIVE_SECONDS', 30),
-
-        /*
-        | A publish happens inside a web request (run status change), so a
-        | broker outage must fail fast instead of delaying the operator.
-        */
-        'publish_timeout' => (float) env('MQTT_PUBLISH_TIMEOUT', 1.0),
-
-        /*
-        | Address and port an ESP32 should use. Shown on the arena device page
-        | so the operator can copy the exact settings into the sketch.
-        */
-        'public_host' => env('MQTT_PUBLIC_HOST', 'localhost'),
-        'public_port' => (int) env('MQTT_PUBLIC_PORT', env('MQTT_TCP_PORT', 1883)),
-
-        /** Addresses allowed to call `/api/mqtt/*` (the broker's IP by default). */
-        'auth_allowed_ips' => array_values(array_filter(
-            array_map('trim', explode(',', (string) env('MQTT_AUTH_ALLOWED_IPS', ''))),
-        )),
-    ],
+    /*
+    | Base URL printed on the "Perangkat Arena" page for the ESP32 sketch.
+    | Defaults to the app URL so a deployment does not have to set it twice.
+    */
+    'device_api_url' => env('DEVICE_API_URL') ?: env('APP_URL', 'http://localhost'),
 
     /*
     |--------------------------------------------------------------------------

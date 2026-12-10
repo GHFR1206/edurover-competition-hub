@@ -18,9 +18,9 @@ use Illuminate\Support\Str;
  * aggregate is written to the run (`started_ms`, `finished_ms`,
  * `official_time_ms`) so standings never have to re-read every lap.
  *
- * The caller is the MQTT subscriber (`MqttMessageHandler`); this service is
+ * The caller is the device API (`ArenaMessageService`); this service is
  * transport-agnostic so it can also be driven from tests or an artisan
- * command without a broker.
+ * command.
  *
  * Design notes:
  * - All times are milliseconds since the run started (monotonic), so clock
@@ -87,7 +87,7 @@ class TimingService
 
             $run->lap_count = $run->laps()->count() ?: $run->lap_count;
             $run->timing_recorded_at = now();
-            $run->timing_source = 'mqtt';
+            $run->timing_source = 'api';
 
             // A finished payload settles the run so it can be scored/published.
             // A DNF/DQ/no-show decision made by the operator is never
@@ -166,7 +166,7 @@ class TimingService
                 'lap_ms' => $lapMs,
                 'cumulative_ms' => $cumulative,
                 'recorded_at' => now(),
-                'source' => 'mqtt',
+                'source' => 'api',
                 'device_id' => $deviceId,
             ]);
 

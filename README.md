@@ -45,12 +45,11 @@ Akses:
 - App/publik: http://localhost:8010
 - Panel staff (Filament): http://localhost:8010/admin
 - Reverb WebSocket: ws://localhost:8090
-- MQTT broker (perangkat arena): `localhost:1883`
+- API perangkat arena (ESP32): `http://localhost:8010/api/v1/arena`
 
-Service MQTT (`mqtt` + `mqtt-subscriber`) ikut naik lewat `docker compose up`. Bila port 1883
-sudah dipakai broker lain di mesin Anda, ubah `MQTT_TCP_PORT` di `.env` (mis. `1884`). Untuk
-perangkat ESP32 di jaringan lain, isi `MQTT_PUBLIC_HOST` dengan IP mesin ini agar halaman
-*Perangkat Arena* menampilkan alamat yang benar.
+Perangkat arena memakai **HTTP + kunci API**, jadi tidak ada broker atau port tambahan yang perlu
+dibuka. Bila aplikasi diakses dari jaringan lain, isi `DEVICE_API_URL` di `.env` dengan alamat
+publik agar halaman *Perangkat Arena* menampilkan base URL yang benar.
 
 ### Akun demo (password semua: `password`)
 
@@ -138,68 +137,81 @@ Keluar) di kanan navbar.
 | Peran | Aksi |
 |---|---|
 | Coach | Daftarkan tim + anggota (`/coach/tim/baru`), tambah/hapus anggota, ajukan verifikasi dengan consent, ajukan banding |
-| Event Admin | Buat event & maju tahap, atur status kategori (sampai *semua run selesai*), pilih mode penilaian kategori (juri/waktu), tugaskan/nonaktifkan operator & juri per arena, terbitkan/putar/cabut kredensial perangkat arena (MQTT), jadwalkan/ubah/batalkan sesi run |
+| Event Admin | Buat event & maju tahap, atur status kategori (sampai *semua run selesai*), pilih mode penilaian kategori (juri/waktu), tugaskan/nonaktifkan operator & juri per arena, terbitkan/putar/cabut kunci API perangkat arena, jadwalkan/ubah/batalkan sesi run |
 | Super Admin | Verifikasi registrasi, undang pengguna, ubah peran (termasuk promosi ke Coach + sekolah), aktif/nonaktifkan akun, pengaturan platform |
 | Chief Judge | Tinjau/approve/reject/reopen skor, koreksi resmi skor beku, selesaikan banding, publikasi per kategori, terbitkan sertifikat |
 
 Publishing kategori sengaja hanya bisa dilakukan Chief Judge; Event Admin dibatasi sampai status
 *Semua Run Selesai* agar hasil tidak terbit sebelum disahkan.
 
-## MQTT waktu arena
+## API waktu arena
 
-Perangkat arena (**ESP32**) mengirim **start, lap, finish, dan telemetri** lewat **MQTT**.
-Tidak ada HTTP untuk perangkat: broker yang memverifikasi kredensial dan mengizinkan topik,
-lalu subscriber di aplikasi yang menyimpan waktu resmi.
+Perangkat arena (**ESP32**) mengirim **start, lap, finish, kejadian fisik, dan telemetri** lewat
+**HTTP** dengan kunci API. Tidak ada broker dan tidak ada port tambahan: server yang memverifikasi
+kunci dan menyimpan waktu resmi.
 
 ### Komponen
 
-| Komponen | Container | Port | Peran |
-|---|---|---|---|
-| Mosquitto + mosquitto-go-auth | `nanorobotic_mqtt` | `1883` | Broker; tanya auth/ACL ke aplikasi |
-| Subscriber | `nanorobotic_mqtt_subscriber` | — | `php artisan mqtt:subscribe`, menyimpan waktu |
-| Aplikasi | `nanorobotic_app` | `8010` | Menerbitkan `/api/mqtt/{auth,acl,superuser}` untuk broker |
+| Komponen | Peran |
+|---|---|
+| `ArenaDeviceController` (`/api/v1/arena/*`) | Menerima sinyal dari perangkat |
+| `EnsureArenaApiKey` | Memetakan kunci Bearer ke satu arena |
+| `ArenaMessageService` | Memvalidasi payload dan memanggil `TimingService` / `AchievementIngestService` |
+| Halaman *Perangkat Arena* | Event Admin menerbitkan, memutar, dan mencabut kunci |
 
-Kredensial per arena dikelola Event Admin di `/event-admin/perangkat-arena`. Satu arena punya
-satu kredensial aktif; memutar kredensial langsung menolak yang lama, dan mencabutnya menghentikan
-perangkat pada koneksi berikutnya. Hanya **hash** password yang disimpan.
+Kunci per arena dikelola Event Admin di `/event-admin/perangkat-arena`. Satu arena punya satu kunci
+aktif; memutar kunci langsung menolak yang lama, dan mencabutnya menghentikan perangkat pada
+permintaan berikutnya. Hanya **hash SHA-256** kunci yang disimpan.
 
-### Topik
+### Endpoint
 
-Semua topik berawalan `arena/{uuid_arena}/`. Perangkat hanya bisa publish ke topik masuk
-miliknya sendiri dan subscribe ke seluruh subtree areanya.
+Semua permintaan membawa header `Authorization: Bearer <kunci>`. Server menentukan arena dari
+kunci tersebut, bukan dari isi payload.
 
-> Segmen topik memakai **UUID arena**, bukan kode arena: kode hanya unik di dalam satu event,
-> sedangkan topik MQTT berlaku global. UUID tertera di halaman *Perangkat Arena*.
-
-| Topik | Arah | Payload |
+| Method | Path | Payload |
 |---|---|---|
-| `arena/{arena}/start` | perangkat → server | `{"run":"UUID","started_ms":0}` |
-| `arena/{arena}/laps` | perangkat → server | `{"laps":[{"lap_no":1,"lap_ms":18450}]}` |
-| `arena/{arena}/finish` | perangkat → server | `{"finished_ms":55210}` |
-| `arena/{arena}/timing` | perangkat → server | gabungan start + lap + finish |
-| `arena/{arena}/telemetry` | perangkat → server | `{"event":"battery","metrics":{...}}` (di balik `FEATURE_TELEMETRY`) |
-| `arena/{arena}/current-run` | server → perangkat | **retained**; run yang harus diwaktu sekarang |
-| `arena/{arena}/ack` | server → perangkat | `{"ok":true,"outcome":"accepted","run_id":"…"}` |
+| `GET` | `/api/v1/arena/current-run` | — (run yang harus diwaktu sekarang) |
+| `POST` | `/api/v1/arena/start` | `{"run":"UUID","started_ms":0}` |
+| `POST` | `/api/v1/arena/laps` | `{"laps":[{"lap_no":1,"lap_ms":18450}]}` |
+| `POST` | `/api/v1/arena/finish` | `{"finished_ms":55210}` |
+| `POST` | `/api/v1/arena/timing` | gabungan start + lap + finish |
+| `POST` | `/api/v1/arena/events` | `{"sensor":"color","value":"purple","device_seq":1}` |
+| `POST` | `/api/v1/arena/telemetry` | `{"event":"battery","metrics":{...}}` (di balik `FEATURE_TELEMETRY`) |
 
 `run` boleh dihilangkan bila arena hanya punya satu run aktif; server memakai run berjalan
-berikutnya. `outcome` pada ack: `accepted`, `rejected` (jangan diulang), `retry` (ulangi nanti),
-`ignored` (fitur mati/topik tak dikenal).
+berikutnya.
+
+### Balasan
+
+Badan balasan selalu memuat `ok`, `outcome`, dan `error` (bila ada). Status HTTP mengikuti
+`outcome`, sehingga firmware cukup memeriksa kode status:
+
+| Status | `outcome` | Arti |
+|---|---|---|
+| `200` | `accepted` / `ignored` | Tersimpan atau sudah pernah diterima — hapus dari buffer |
+| `422` | `rejected` | Payload salah atau run sudah selesai — jangan diulang |
+| `409` | `retry` | Belum ada run aktif — simpan dan coba lagi nanti |
+| `401` | — | Kunci salah atau dicabut |
+| `403` | — | Arena sedang nonaktif |
+| `429` | `retry` | Terlalu banyak permintaan per perangkat |
 
 ### Aturan yang berlaku
 
-- **Autentikasi**: username/password per arena, diverifikasi broker lewat `/api/mqtt/auth`.
-  Kredensial hanya berlaku untuk satu arena; arena nonaktif ditolak.
+- **Autentikasi**: kunci Bearer per arena. Kunci hanya berlaku untuk satu arena; arena nonaktif
+  ditolak. Pencabutan berlaku pada permintaan berikutnya.
 - **Satuan**: semua waktu **milidetik sejak start run** (monoton), bukan jam dinding. Selisih jam
   perangkat vs server tidak mempengaruhi hasil.
-- **QoS 1** untuk sinyal waktu; broker mengulang sampai di-ack. Handler idempotent, jadi
-  pengulangan aman.
 - **Idempotent**: bacaan pertama yang disimpan; lap di-upsert berdasarkan `lap_no`, jadi perangkat
-  yang mengulang kiriman setelah putus jaringan tidak merusak hasil.
+  yang mengulang kiriman setelah putus jaringan tidak merusak hasil. Run yang sudah selesai hanya
+  menerima pengulangan persis dari data yang tersimpan.
+- **Satu run berjalan per arena**: operator tidak bisa memulai run kedua selama run pertama masih
+  `running`, sehingga perangkat tidak pernah ambigu soal run mana yang diwaktu.
 - **Efek**: `official_time_ms`, `lap_count`, `duration_seconds` terisi; run otomatis menjadi
   `running` saat start dan `finished` saat finish. Status `dq`/`no_show` tidak pernah ditimpa.
 - **Telemetri** tidak pernah masuk skor dan hanya disimpan bila `FEATURE_TELEMETRY=true`.
 
-Contoh sketch ESP32 (PubSubClient) ada di [`docs/ESP32-MQTT.md`](docs/ESP32-MQTT.md).
+Contoh sketch ESP32 (HTTPClient + TLS, buffer + retry) ada di
+[`docs/ESP32-HTTP.md`](docs/ESP32-HTTP.md).
 
 ### Mode penilaian kategori
 

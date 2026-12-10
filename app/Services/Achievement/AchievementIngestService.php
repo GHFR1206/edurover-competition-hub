@@ -3,6 +3,7 @@
 namespace App\Services\Achievement;
 
 use App\Enums\AchievementStatus;
+use App\Enums\RunStatus;
 use App\Events\AchievementProposed;
 use App\Models\AchievementEvent;
 use App\Models\Arena;
@@ -10,7 +11,7 @@ use App\Models\Run;
 use App\Models\ScoreObject;
 use App\Models\TelemetryAttribute;
 use App\Models\TelemetryEvent;
-use App\Services\Mqtt\ArenaTopics;
+use App\Services\ArenaCurrentRun;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -46,7 +47,8 @@ class AchievementIngestService
             return ['outcome' => 'rejected', 'message' => 'Tidak ada run aktif di arena ini.'];
         }
 
-        // QoS 1 redelivery must never create a second point.
+        // A device replays its buffer, so the same device_seq must never create
+        // a second point.
         $exists = AchievementEvent::where('run_id', $run->id)
             ->where('device_seq', (int) $payload['device_seq'])
             ->exists();
@@ -198,12 +200,22 @@ class AchievementIngestService
     private function resolveRun(Arena $arena, mixed $uuid): ?Run
     {
         if (is_string($uuid) && $uuid !== '') {
+            // A settled run must never accept a new achievement event: a
+            // device replaying its buffer after the run was scored would open
+            // a new vote and wedge publication. The device flushes its events
+            // before sending `finish`.
             return Run::where('uuid', $uuid)
                 ->where('arena_id', $arena->id)
+                ->whereNotIn('status', [
+                    RunStatus::Finished->value,
+                    RunStatus::Dnf->value,
+                    RunStatus::Dq->value,
+                    RunStatus::NoShow->value,
+                ])
                 ->first();
         }
 
-        return ArenaTopics::currentRun($arena);
+        return ArenaCurrentRun::forArena($arena);
     }
 
     /** @param  array<string, mixed>  $payload */

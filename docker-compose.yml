@@ -1,5 +1,5 @@
-# Image of the Laravel app, re-used by the long-running MQTT subscriber.
-# Building it here guarantees the sibling service starts only after the app
+# Image of the Laravel app, re-used by the queue and Reverb services.
+# Building it here guarantees the sibling services start only after the app
 # image exists (Compose otherwise cannot find `nanorobotic-app:latest`).
 services:
   app:
@@ -21,59 +21,9 @@ services:
       DB_DATABASE: nanorobotic
       DB_USERNAME: nanorobotic
       DB_PASSWORD: secret
-      MQTT_ENABLED: "true"
-      MQTT_HOST: mqtt
-      MQTT_PORT: 1883
-      MQTT_USERNAME: "${MQTT_USERNAME:-hub}"
-      # No default: a predictable hub password is a security hole. Set it in .env.
-      MQTT_PASSWORD: "${MQTT_PASSWORD:?MQTT_PASSWORD wajib diisi di .env}"
     depends_on:
       db:
         condition: service_healthy
-      mqtt:
-        condition: service_started
-    networks:
-      - nanorobotic
-
-  mqtt:
-    build:
-      context: .
-      dockerfile: docker/mqtt/Dockerfile
-    image: nanorobotic-mqtt:latest
-    container_name: nanorobotic_mqtt
-    restart: unless-stopped
-    ports:
-      # ESP32 timing devices connect here over the LAN.
-      - "${MQTT_TCP_PORT:-1883}:1883"
-    networks:
-      - nanorobotic
-
-  mqtt-subscriber:
-    image: nanorobotic-app:latest
-    container_name: nanorobotic_mqtt_subscriber
-    restart: unless-stopped
-    working_dir: /var/www/html
-    command: ["php", "artisan", "mqtt:subscribe"]
-    volumes:
-      - ./:/var/www/html
-    environment:
-      DB_CONNECTION: mysql
-      DB_HOST: db
-      DB_PORT: 3306
-      DB_DATABASE: nanorobotic
-      DB_USERNAME: nanorobotic
-      DB_PASSWORD: secret
-      MQTT_ENABLED: "true"
-      MQTT_HOST: mqtt
-      MQTT_PORT: 1883
-      MQTT_USERNAME: "${MQTT_USERNAME:-hub}"
-      # No default: a predictable hub password is a security hole. Set it in .env.
-      MQTT_PASSWORD: "${MQTT_PASSWORD:?MQTT_PASSWORD wajib diisi di .env}"
-    depends_on:
-      db:
-        condition: service_healthy
-      mqtt:
-        condition: service_started
     networks:
       - nanorobotic
 

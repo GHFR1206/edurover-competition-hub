@@ -14,14 +14,14 @@ class ArenaDeviceFactory extends Factory
 {
     public function definition(): array
     {
-        $password = Str::password(24, symbols: false);
+        $key = ArenaDevice::generateKey();
 
         return [
             'arena_id' => Arena::factory(),
             'name' => 'Perangkat '.fake()->word(),
             'username' => 'arena-'.Str::lower(Str::random(8)),
-            'password_hash' => password_hash($password, PASSWORD_BCRYPT),
-            'password_prefix' => Str::substr($password, 0, 6).'…',
+            'api_key_hash' => ArenaDevice::hashKey($key),
+            'api_key_prefix' => ArenaDevice::prefixFor($key),
         ];
     }
 

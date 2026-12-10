@@ -59,6 +59,22 @@ class ArenaController extends Controller
 
         $status = RunStatus::from($validated['status']);
 
+        // One live stopwatch per arena. Two `running` runs would make
+        // "current run" ambiguous for the device, so the operator must settle
+        // the previous one first.
+        if ($status === RunStatus::Running) {
+            $other = Run::where('arena_id', $run->arena_id)
+                ->whereKeyNot($run->id)
+                ->where('status', RunStatus::Running)
+                ->first();
+
+            if ($other) {
+                return back()->withErrors([
+                    'status' => "Arena ini masih menjalankan {$other->team?->name}. Selesaikan run tersebut sebelum memulai yang baru.",
+                ]);
+            }
+        }
+
         // A re-run starts a fresh attempt: the previous attempt's stopwatch,
         // laps and settlement must not leak into attempt 2. Without this the
         // "first reading wins" rule silently ignores the new start.

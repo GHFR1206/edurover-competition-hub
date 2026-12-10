@@ -861,31 +861,31 @@ footer small {
   word-break: break-all;
 }
 
-/* MQTT topic reference on the device page. */
-.topic-table {
+/* Endpoint reference on the device page. */
+.endpoint-table {
   display: grid;
   gap: 8px;
   margin: 12px 0 20px;
 }
-.topic-row {
+.endpoint-row {
   display: grid;
-  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
   gap: 14px;
   align-items: baseline;
   padding: 10px 14px;
   border-radius: 14px;
   background: #f6f7fc;
 }
-.topic-row code {
+.endpoint-row code {
   font: 700 12px "JetBrains Mono", ui-monospace, monospace;
   color: #1b1c3a;
   word-break: break-all;
 }
-.topic-row span {
+.endpoint-row span {
   color: #6e7090;
   font: 600 12px/1.5 "Nunito", sans-serif;
 }
-.topic-row span code {
+.endpoint-row span code {
   padding: 1px 5px;
   border-radius: 6px;
   background: #e8eaf6;
@@ -904,7 +904,7 @@ footer small {
   .credential-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .topic-row {
+  .endpoint-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }

@@ -9,19 +9,18 @@ use App\Models\Event;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 /**
- * MQTT credentials for arena timing devices.
+ * API keys for arena timing devices.
  *
- * Each arena owns one active ESP32 device credential. The broker verifies the
- * username/password pair through `/api/mqtt/auth`, so issuing or revoking a
- * key takes effect immediately -- there is no token to copy into an HTTP
- * header and no broker password file to rebuild.
+ * Each arena owns one active ESP32 device key. The key is a bearer token for
+ * `/api/v1/arena/*` and resolves to exactly one arena, so issuing or revoking
+ * a key takes effect on the very next request -- there is no broker to
+ * restart and no token file to rebuild.
  *
- * The plain password is shown exactly once, on creation. Rotating replaces
- * the previous credential.
+ * The plain key is shown exactly once, on creation. Rotating replaces the
+ * previous key.
  */
 class ArenaDeviceController extends Controller
 {
@@ -37,17 +36,15 @@ class ArenaDeviceController extends Controller
         return view('event-admin.devices', [
             'event' => $event,
             'arenas' => $arenas,
-            'plainPassword' => session('plain_password'),
+            'plainKey' => session('plain_key'),
             'plainUsername' => session('plain_username'),
             'plainArena' => session('plain_arena'),
-            'brokerHost' => config('nanorobotic.mqtt.public_host'),
-            'brokerPort' => config('nanorobotic.mqtt.public_port'),
-            'topicPrefix' => config('nanorobotic.mqtt.topic_prefix'),
+            'apiBase' => rtrim((string) config('nanorobotic.device_api_url'), '/'),
             'page' => 'devices',
         ]);
     }
 
-    /** Create (or rotate) the MQTT credential for one arena. */
+    /** Create (or rotate) the API key for one arena. */
     public function store(Request $request, Arena $arena): RedirectResponse
     {
         $event = $this->event();
@@ -55,17 +52,17 @@ class ArenaDeviceController extends Controller
         abort_unless($event && $arena->event_id === $event->id, 403);
 
         $plain = DB::transaction(function () use ($arena, $request) {
-            // One credential per arena: rotating invalidates the old one.
+            // One key per arena: rotating invalidates the old one.
             $arena->devices()->whereNull('revoked_at')->update(['revoked_at' => now()]);
 
-            $password = Str::password(24, symbols: false);
+            $key = ArenaDevice::generateKey();
 
             $device = ArenaDevice::create([
                 'arena_id' => $arena->id,
                 'name' => "Perangkat {$arena->name}",
                 'username' => $this->uniqueUsername($arena),
-                'password_hash' => password_hash($password, PASSWORD_BCRYPT),
-                'password_prefix' => Str::substr($password, 0, 6).'…',
+                'api_key_hash' => ArenaDevice::hashKey($key),
+                'api_key_prefix' => ArenaDevice::prefixFor($key),
                 'created_by' => $request->user()->id,
             ]);
 
@@ -73,19 +70,19 @@ class ArenaDeviceController extends Controller
 
             $arena->writeAudit('updated', null, [
                 'device' => $device->username,
-            ], 'Kredensial MQTT perangkat arena diterbitkan');
+            ], 'Kunci API perangkat arena diterbitkan');
 
-            return ['username' => $device->username, 'password' => $password];
+            return ['username' => $device->username, 'key' => $key];
         });
 
         return redirect()->route('eventadmin.devices.index')
-            ->with('status', "Kredensial MQTT untuk {$arena->name} dibuat. Salin sekarang, tidak akan ditampilkan lagi.")
+            ->with('status', "Kunci API untuk {$arena->name} dibuat. Salin sekarang, tidak akan ditampilkan lagi.")
             ->with('plain_username', $plain['username'])
-            ->with('plain_password', $plain['password'])
+            ->with('plain_key', $plain['key'])
             ->with('plain_arena', $arena->name);
     }
 
-    /** Revoke the credential; the broker refuses the next connection. */
+    /** Revoke the key; the next request is refused. */
     public function destroy(Request $request, Arena $arena): RedirectResponse
     {
         $event = $this->event();
@@ -96,16 +93,16 @@ class ArenaDeviceController extends Controller
             $arena->devices()->whereNull('revoked_at')->update(['revoked_at' => now()]);
             $arena->update(['active_device_id' => null]);
 
-            $arena->writeAudit('updated', null, ['device' => null], 'Kredensial MQTT perangkat arena dicabut');
+            $arena->writeAudit('updated', null, ['device' => null], 'Kunci API perangkat arena dicabut');
         });
 
         return redirect()->route('eventadmin.devices.index')
-            ->with('status', "Kredensial {$arena->name} dicabut. Perangkat tidak dapat mengirim waktu lagi.");
+            ->with('status', "Kunci API {$arena->name} dicabut. Perangkat tidak dapat mengirim waktu lagi.");
     }
 
     /**
-     * Arena codes are unique per event, but MQTT topics are global, so the
-     * username must be unique across every event.
+     * Arena codes are unique per event, but the username is shown across
+     * events in the audit trail, so it must be unique globally.
      */
     private function uniqueUsername(Arena $arena): string
     {

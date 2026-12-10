@@ -10,7 +10,6 @@ use App\Models\Event;
 use App\Models\HeatSlot;
 use App\Models\Run;
 use App\Models\Team;
-use App\Services\Mqtt\ArenaTopics;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -89,8 +88,6 @@ class ScheduleController extends Controller
             'scheduled_at' => $startsAt,
         ]);
 
-        $this->publishCurrentRun($arena);
-
         return redirect()->route('eventadmin.schedule.index')
             ->with('status', "Sesi {$team->name} ditambahkan pada {$startsAt->format('H:i')} WIB. Tidak ada bentrok arena atau tim.");
     }
@@ -125,7 +122,6 @@ class ScheduleController extends Controller
         }
 
         $oldSlot = $run->heatSlot;
-        $oldArena = $run->arena;
         $slot = $this->slotFor($arena, $run->category, $startsAt, $duration);
 
         $run->update([
@@ -135,10 +131,6 @@ class ScheduleController extends Controller
         ]);
 
         $this->pruneSlot($oldSlot);
-
-        // The retained `current-run` snapshot of both arenas is now stale.
-        $this->publishCurrentRun($arena);
-        $this->publishCurrentRun($oldArena);
 
         return redirect()->route('eventadmin.schedule.index')
             ->with('status', "Sesi {$run->team?->name} dipindahkan ke {$arena->name} pada {$startsAt->format('d M Y, H:i')} WIB.");
@@ -165,24 +157,9 @@ class ScheduleController extends Controller
 
         $run->delete();
         $this->pruneSlot($slot);
-        $this->publishCurrentRun($arena);
 
         return redirect()->route('eventadmin.schedule.index')
             ->with('status', "Sesi {$label} dibatalkan.");
-    }
-
-    /** Refresh the retained "what to time now" message for one arena. */
-    private function publishCurrentRun(?Arena $arena): void
-    {
-        if (! $arena) {
-            return;
-        }
-
-        ArenaTopics::publishQuietly(
-            ArenaTopics::outbound($arena, 'current-run'),
-            ArenaTopics::currentRunMessage($arena),
-            retain: true,
-        );
     }
 
     /** Same arena+time or same team+time already booked (optionally ignoring one run). */

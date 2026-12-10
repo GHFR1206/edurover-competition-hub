@@ -40,7 +40,7 @@ it('clears timing and laps when the operator prepares a re-run', function () {
         'official_time_ms' => 42_000,
         'lap_count' => 2,
         'timing_recorded_at' => now(),
-        'timing_source' => 'mqtt',
+        'timing_source' => 'api',
         'started_at' => now()->subMinutes(5),
         'finished_at' => now()->subMinutes(2),
         'duration_seconds' => 42,
@@ -114,4 +114,31 @@ it('refuses a re-run on an arena the operator does not staff', function () {
         ->assertForbidden();
 
     expect($run->fresh()->finished_ms)->toBe(42_000);
+});
+
+it('refuses a second running run in the same arena', function () {
+    Run::factory()->create([
+        'event_id' => $this->event->id,
+        'category_id' => $this->category->id,
+        'arena_id' => $this->arena->id,
+        'team_id' => $this->team->id,
+        'status' => RunStatus::Running,
+        'started_at' => now()->subMinute(),
+    ]);
+
+    $next = Run::factory()->create([
+        'event_id' => $this->event->id,
+        'category_id' => $this->category->id,
+        'arena_id' => $this->arena->id,
+        'team_id' => Team::factory()->create(['category_id' => $this->category->id])->id,
+        'status' => RunStatus::Called,
+        'attempt_no' => 2,
+    ]);
+
+    // Two live stopwatches would make "current run" ambiguous for the device.
+    $this->actingAs($this->operator)
+        ->patch(route('operator.runs.status', $next), ['status' => 'running'])
+        ->assertSessionHasErrors('status');
+
+    expect($next->fresh()->status)->toBe(RunStatus::Called);
 });
