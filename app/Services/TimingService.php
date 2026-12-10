@@ -128,7 +128,7 @@ class TimingService
             throw new TimingException('Waktu resmi harus lebih besar dari 0.');
         }
 
-        if (in_array($run->status, [RunStatus::Dq, RunStatus::NoShow], true)) {
+        if (in_array($run->status, [RunStatus::Dnf, RunStatus::Dq, RunStatus::NoShow], true)) {
             throw new TimingException("Run berstatus {$run->status->label()} tidak menerima waktu resmi.");
         }
 
