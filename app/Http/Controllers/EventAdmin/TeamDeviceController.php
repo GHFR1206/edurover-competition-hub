@@ -68,6 +68,9 @@ class TeamDeviceController extends Controller
      * 25 teams means 25 keys; typing them one by one in front of a room of
      * coaches is not realistic. All plain keys are shown once on the next
      * page load.
+     *
+     * Teams that are on the track right now are skipped instead of aborting
+     * the batch: their key is still in use by a robot mid-mission.
      */
     public function storeAll(Request $request): RedirectResponse
     {
@@ -81,12 +84,23 @@ class TeamDeviceController extends Controller
             ->orderBy('name')
             ->get();
 
-        $issued = DB::transaction(function () use ($teams, $request) {
-            return $teams->map(fn (Team $team) => $this->keys->issue($team, $request->user()->id))->all();
+        $skipped = $teams->filter(fn (Team $team) => $this->keys->hasLiveRun($team));
+
+        $issuable = $teams->reject(fn (Team $team) => $this->keys->hasLiveRun($team));
+
+        $issued = DB::transaction(function () use ($issuable, $request) {
+            return $issuable->map(fn (Team $team) => $this->keys->issue($team, $request->user()->id))->all();
         });
 
+        $status = count($issued).' kunci tim diterbitkan. Salin sekarang, tidak akan ditampilkan lagi.';
+
+        if ($skipped->isNotEmpty()) {
+            $status .= ' '.$skipped->count().' tim dilewati karena sedang di arena: '
+                .$skipped->pluck('name')->implode(', ').'.';
+        }
+
         return redirect()->route('eventadmin.devices.index')
-            ->with('status', count($issued).' kunci tim diterbitkan. Salin sekarang, tidak akan ditampilkan lagi.')
+            ->with('status', $status)
             ->with('issued_keys', $issued);
     }
 

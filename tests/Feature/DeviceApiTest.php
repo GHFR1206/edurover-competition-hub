@@ -538,6 +538,9 @@ it('throttles a single device without capping another', function () {
 /* ------------------------------------------------------ credential management */
 
 it('lets an event admin issue and revoke a team key', function () {
+    // A team's key can only be changed while it is off the track.
+    $this->run->update(['status' => RunStatus::Scheduled]);
+
     $admin = User::factory()->create();
     $admin->assignRole('event_admin');
 
@@ -573,6 +576,8 @@ it('lets an event admin issue and revoke a team key', function () {
 });
 
 it('rotating a key invalidates the previous one', function () {
+    $this->run->update(['status' => RunStatus::Scheduled]);
+
     $admin = User::factory()->create();
     $admin->assignRole('event_admin');
 
@@ -594,6 +599,8 @@ it('rotating a key invalidates the previous one', function () {
 });
 
 it('issues keys for every team in one action', function () {
+    $this->run->update(['status' => RunStatus::Scheduled]);
+
     $admin = User::factory()->create();
     $admin->assignRole('event_admin');
 
@@ -621,6 +628,57 @@ it('blocks a non event admin from issuing keys', function () {
     $this->actingAs($coach)
         ->post(route('eventadmin.devices.store', $this->team))
         ->assertForbidden();
+});
+
+it('refuses to rotate or revoke an event admin key while the team is on the track', function () {
+    $this->run->update(['status' => RunStatus::Scheduled]);
+
+    $admin = User::factory()->create();
+    $admin->assignRole('event_admin');
+
+    $this->actingAs($admin)->post(route('eventadmin.devices.store', $this->team));
+    $key = session('issued_keys')[0]['key'];
+
+    $this->run->update(['status' => RunStatus::Ready]);
+
+    $this->actingAs($admin)
+        ->post(route('eventadmin.devices.store', $this->team))
+        ->assertSessionHasErrors('device');
+
+    $this->actingAs($admin)
+        ->delete(route('eventadmin.devices.destroy', $this->team))
+        ->assertSessionHasErrors('device');
+
+    // Nothing was cut off: the key still authenticates.
+    $this->withHeader('Authorization', 'Bearer '.$key)
+        ->getJson('/api/v1/device/current-run')
+        ->assertOk();
+});
+
+it('skips teams on the track when issuing keys for every team', function () {
+    $this->run->update(['status' => RunStatus::Scheduled]);
+
+    $admin = User::factory()->create();
+    $admin->assignRole('event_admin');
+
+    $busy = Team::factory()->create(['category_id' => $this->category->id, 'name' => 'Tim Sibuk']);
+
+    Run::factory()->create([
+        'event_id' => $this->event->id,
+        'category_id' => $this->category->id,
+        'arena_id' => $this->arena->id,
+        'team_id' => $busy->id,
+        'status' => RunStatus::Running,
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('eventadmin.devices.store-all'))
+        ->assertRedirect(route('eventadmin.devices.index'))
+        ->assertSessionHas('status', fn (string $status) => str_contains($status, 'Tim Sibuk'));
+
+    // The team on the track keeps no key, the others all get one.
+    expect($busy->fresh()->activeDevice())->toBeNull()
+        ->and($this->team->fresh()->activeDevice())->not->toBeNull();
 });
 
 /* ------------------------------------------------------- time-based standings */

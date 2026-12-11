@@ -31,12 +31,6 @@ class TeamDeviceController extends Controller
     {
         $this->authorizeTeam($request, $team);
 
-        if ($this->keys->hasLiveRun($team)) {
-            return back()->withErrors([
-                'device' => 'Tim ini sedang di arena. Minta operator menyelesaikan run dulu sebelum kunci diputar.',
-            ]);
-        }
-
         $issued = DB::transaction(fn () => $this->keys->issue($team, $request->user()->id));
 
         return redirect()->route('coach.teams.show', $team)
@@ -48,12 +42,6 @@ class TeamDeviceController extends Controller
     public function destroy(Request $request, Team $team): RedirectResponse
     {
         $this->authorizeTeam($request, $team);
-
-        if ($this->keys->hasLiveRun($team)) {
-            return back()->withErrors([
-                'device' => 'Tim ini sedang di arena. Minta operator menyelesaikan run dulu sebelum kunci dicabut.',
-            ]);
-        }
 
         DB::transaction(fn () => $this->keys->revoke($team, $request->user()->id));
 

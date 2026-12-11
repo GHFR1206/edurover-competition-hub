@@ -4,6 +4,7 @@ namespace App\Services\Device;
 
 use App\Models\Device;
 use App\Models\Team;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Issue and revoke the API key of one team's robot.
@@ -18,7 +19,8 @@ use App\Models\Team;
  *
  * A key must not be rotated while the team is on the track. The robot would be
  * refused `401` mid-mission and the readings of that run would be lost, so both
- * issue() and revoke() refuse a team with a live run.
+ * issue() and revoke() refuse a team with a live run. The check lives here, not
+ * in the controllers, so no screen can skip it.
  */
 class TeamDeviceKeyService
 {
@@ -26,9 +28,13 @@ class TeamDeviceKeyService
      * Rotate and return the plain key for one team.
      *
      * @return array{team:string, username:string, key:string}
+     *
+     * @throws ValidationException when the team is on the track
      */
     public function issue(Team $team, ?int $userId): array
     {
+        $this->guardAgainstLiveRun($team, 'diputar');
+
         // One active key per team: rotating invalidates the old one.
         $team->devices()->whereNull('revoked_at')->update(['revoked_at' => now()]);
 
@@ -48,9 +54,15 @@ class TeamDeviceKeyService
         return ['team' => $team->name, 'username' => $device->username, 'key' => $key];
     }
 
-    /** Revoke the key; the next request is refused. */
+    /**
+     * Revoke the key; the next request is refused.
+     *
+     * @throws ValidationException when the team is on the track
+     */
     public function revoke(Team $team, ?int $userId): void
     {
+        $this->guardAgainstLiveRun($team, 'dicabut');
+
         $team->devices()->whereNull('revoked_at')->update(['revoked_at' => now()]);
 
         $team->writeAudit('updated', null, ['device' => null], 'Kunci API perangkat tim dicabut');
@@ -67,6 +79,23 @@ class TeamDeviceKeyService
         return $team->runs()
             ->whereIn('status', ['ready', 'running'])
             ->exists();
+    }
+
+    /**
+     * Refuse the change while the team is on the track.
+     *
+     * @throws ValidationException
+     */
+    private function guardAgainstLiveRun(Team $team, string $action): void
+    {
+        if (! $this->hasLiveRun($team)) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'device' => "Kunci tidak dapat {$action} saat tim sedang di arena. "
+                .'Minta operator menyelesaikan run dulu.',
+        ]);
     }
 
     /**

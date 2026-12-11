@@ -183,8 +183,12 @@ Kunci per tim bisa diterbitkan dari dua tempat dengan aturan yang sama (`TeamDev
 Event Admin di `/event-admin/perangkat-tim`, atau coach sendiri di kartu **Perangkat Robot** pada
 halaman timnya. Satu tim punya satu kunci aktif; memutar kunci langsung menolak yang lama, dan
 mencabutnya menghentikan robot pada permintaan berikutnya. Hanya **hash SHA-256** kunci yang
-disimpan, dan kunci plaintext hanya tampil sekali saat diterbitkan. Putar/cabut ditolak selama tim
-punya run `ready`/`running` agar robot tidak terputus di tengah misi.
+disimpan, dan kunci plaintext hanya tampil sekali saat diterbitkan.
+
+Coach **tidak** bisa memutar/mencabut kunci selama timnya punya run `ready`/`running`, supaya
+robot tidak terputus di tengah misi karena salah klik dari jauh. Aturan yang sama berlaku di panel
+Event Admin; saat menerbitkan kunci untuk semua tim sekaligus, tim yang sedang bertanding dilewati
+dan disebutkan namanya, bukan menggagalkan seluruh batch.
 
 Waktu yang dikirim robot adalah **usulan**: operator arena menekan *Sahkan waktu* (boleh dikoreksi)
 sebelum `official_time_ms` dipakai klasemen dan publikasi.

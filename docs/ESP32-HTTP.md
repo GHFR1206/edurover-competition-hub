@@ -44,8 +44,10 @@ plaintext hanya tampil **sekali** setelah diterbitkan — salin ke program robot
 Server hanya menyimpan hash SHA-256, jadi tidak ada tombol "lihat kunci lama"; bila kunci hilang,
 putar kunci baru dan isi ulang robot.
 
-**Putar/cabut ditolak saat tim punya run `ready` atau `running`.** Robot akan ditolak `401` di
-tengah misi dan data run itu hilang, jadi selesaikan run lewat operator dulu.
+**Putar/cabut ditolak saat tim punya run `ready` atau `running`**, di halaman coach maupun panel
+Event Admin. Robot akan ditolak `401` di tengah misi dan data run itu hilang, jadi selesaikan run
+lewat operator dulu. Saat Event Admin menerbitkan kunci untuk semua tim sekaligus, tim yang sedang
+bertanding dilewati dan disebutkan namanya; tim lain tetap mendapat kunci.
 
 Kunci yang sudah dicabut langsung ditolak pada permintaan berikutnya (`401`), tanpa masa tenggang.
 
