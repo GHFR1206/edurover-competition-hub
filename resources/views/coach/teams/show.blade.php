@@ -164,6 +164,83 @@
         </section>
 
         <section class="card reveal" style="animation-delay:200ms">
+            <span class="eyebrow">PERANGKAT ROBOT</span>
+            <h2>Endpoint &amp; kunci API</h2>
+            <p class="body-dark">
+                Tempel alamat dan kunci di bawah ke program robot (Mind+/Blockly).
+                Server mengenali tim dari kunci, jadi payload tidak perlu menyebut nama tim atau arena.
+            </p>
+
+            @if (! $apiBase)
+                <div class="notice warning">
+                    Alamat server belum diatur panitia. Minta Event Admin mengisi <code>DEVICE_API_URL</code>
+                    agar alamat di bawah benar.
+                </div>
+            @endif
+
+            @if ($issuedKey)
+                <div class="notice success">
+                    <strong>Kunci baru — salin sekarang, tidak akan ditampilkan lagi.</strong>
+                    <pre class="device-token"><code>{{ $issuedKey['key'] }}</code></pre>
+                    <span class="caption">Nama perangkat: <code>{{ $issuedKey['username'] }}</code></span>
+                </div>
+            @endif
+
+            <div class="device-credential">
+                <span class="credential-label">Base URL</span>
+                <pre class="device-token"><code>{{ $apiBase ?: '(belum diatur)' }}/api/v1/device</code></pre>
+
+                <span class="credential-label">Header</span>
+                <pre class="device-token"><code>Authorization: Bearer &lt;kunci tim&gt;</code></pre>
+            </div>
+
+            <div class="data-list">
+                <div class="data-row">
+                    <div>
+                        <strong>Status kunci</strong>
+                        <span>
+                            @if ($device)
+                                Aktif · <code>{{ $device->api_key_prefix }}</code>
+                                · dibuat {{ $device->created_at?->translatedFormat('d M Y') }}
+                                @if ($device->last_seen_at)
+                                    · terakhir dipakai {{ $device->last_seen_at->diffForHumans() }}
+                                @endif
+                            @else
+                                Belum ada kunci. Robot tidak dapat mengirim data.
+                            @endif
+                        </span>
+                    </div>
+                    <span class="status-badge {{ $device ? 'success' : 'warning' }}">
+                        {{ $device ? 'Aktif' : 'Tanpa kunci' }}
+                    </span>
+                </div>
+            </div>
+
+            <div class="actions">
+                <form method="POST" action="{{ route('coach.teams.device.store', $team) }}"
+                      onsubmit="return confirm('{{ $device ? 'Putar kunci? Kunci lama langsung ditolak, robot harus diisi ulang.' : 'Terbitkan kunci untuk robot tim ini?' }}')">
+                    @csrf
+                    <button class="button primary" type="submit">
+                        {{ $device ? 'Putar kunci' : 'Terbitkan kunci' }}
+                    </button>
+                </form>
+                @if ($device)
+                    <form method="POST" action="{{ route('coach.teams.device.destroy', $team) }}"
+                          onsubmit="return confirm('Cabut kunci? Robot tidak bisa mengirim data lagi sampai kunci baru diterbitkan.')">
+                        @csrf
+                        @method('DELETE')
+                        <button class="button secondary" type="submit">Cabut kunci</button>
+                    </form>
+                @endif
+            </div>
+
+            <p class="caption">
+                Kunci hanya disimpan sebagai hash, jadi tidak bisa ditampilkan ulang. Bila hilang, putar kunci baru.
+                Kunci tidak dapat diputar saat tim sedang di arena.
+            </p>
+        </section>
+
+        <section class="card reveal" style="animation-delay:230ms">
             <span class="eyebrow">RIWAYAT · ARENA &amp; SKOR</span>
             <h2>Riwayat run</h2>
             <div class="data-list schedule-list">

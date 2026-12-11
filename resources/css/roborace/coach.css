@@ -449,6 +449,47 @@
 .caption {
   font-size: 13px !important;
 }
+
+/* Robot credential card (endpoint + API key). */
+.device-credential {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0;
+}
+.credential-label {
+  display: block;
+  color: #6e7090;
+  font-family: "Nunito", sans-serif;
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.device-token {
+  margin: 0 0 10px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  border-radius: 14px;
+  background: #121326;
+  color: #f5d23c;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.device-token code {
+  font: inherit;
+  color: inherit;
+}
+.notice .device-token {
+  margin-top: 10px;
+  margin-bottom: 8px;
+}
+.device-credential + .data-list {
+  margin-top: 8px;
+}
 .score-row {
   display: flex;
   align-items: center;

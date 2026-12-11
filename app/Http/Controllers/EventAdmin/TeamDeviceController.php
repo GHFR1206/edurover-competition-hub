@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\EventAdmin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Device;
 use App\Models\Event;
 use App\Models\Team;
+use App\Services\Device\TeamDeviceKeyService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,9 +21,14 @@ use Illuminate\View\View;
  *
  * The plain key is shown exactly once, on creation. Rotating replaces the
  * previous key; the old one is refused immediately.
+ *
+ * The issuing/revoking rules live in `TeamDeviceKeyService` so the coach's own
+ * team page behaves identically.
  */
 class TeamDeviceController extends Controller
 {
+    public function __construct(private readonly TeamDeviceKeyService $keys) {}
+
     public function index(Request $request): View
     {
         $event = $this->event();
@@ -50,7 +55,7 @@ class TeamDeviceController extends Controller
 
         abort_unless($event && $team->category?->event_id === $event->id, 403);
 
-        $issued = DB::transaction(fn () => $this->issue($team, $request->user()->id));
+        $issued = DB::transaction(fn () => $this->keys->issue($team, $request->user()->id));
 
         return redirect()->route('eventadmin.devices.index')
             ->with('status', "Kunci API untuk {$team->name} dibuat. Salin sekarang, tidak akan ditampilkan lagi.")
@@ -77,7 +82,7 @@ class TeamDeviceController extends Controller
             ->get();
 
         $issued = DB::transaction(function () use ($teams, $request) {
-            return $teams->map(fn (Team $team) => $this->issue($team, $request->user()->id))->all();
+            return $teams->map(fn (Team $team) => $this->keys->issue($team, $request->user()->id))->all();
         });
 
         return redirect()->route('eventadmin.devices.index')
@@ -92,57 +97,10 @@ class TeamDeviceController extends Controller
 
         abort_unless($event && $team->category?->event_id === $event->id, 403);
 
-        DB::transaction(function () use ($team) {
-            $team->devices()->whereNull('revoked_at')->update(['revoked_at' => now()]);
-
-            $team->writeAudit('updated', null, ['device' => null], 'Kunci API perangkat tim dicabut');
-        });
+        DB::transaction(fn () => $this->keys->revoke($team, $request->user()->id));
 
         return redirect()->route('eventadmin.devices.index')
             ->with('status', "Kunci API {$team->name} dicabut. Robot tidak dapat mengirim data lagi.");
-    }
-
-    /**
-     * Rotate and return the plain key for one team.
-     *
-     * @return array{team:string, username:string, key:string}
-     */
-    private function issue(Team $team, ?int $userId): array
-    {
-        // One active key per team: rotating invalidates the old one.
-        $team->devices()->whereNull('revoked_at')->update(['revoked_at' => now()]);
-
-        $key = Device::generateKey();
-
-        $device = Device::create([
-            'team_id' => $team->id,
-            'name' => "Robot {$team->name}",
-            'username' => $this->uniqueUsername($team),
-            'api_key_hash' => Device::hashKey($key),
-            'api_key_prefix' => Device::prefixFor($key),
-            'created_by' => $userId,
-        ]);
-
-        $team->writeAudit('updated', null, ['device' => $device->username], 'Kunci API perangkat tim diterbitkan');
-
-        return ['team' => $team->name, 'username' => $device->username, 'key' => $key];
-    }
-
-    /**
-     * Team short names repeat across categories (Alpha SD 1, Alpha SMP 1), and
-     * the username is shown in the audit trail, so it must be unique globally.
-     */
-    private function uniqueUsername(Team $team): string
-    {
-        $base = Device::usernameFor($team);
-        $username = $base;
-        $suffix = 1;
-
-        while (Device::where('username', $username)->exists()) {
-            $username = $base.'-'.(++$suffix);
-        }
-
-        return $username;
     }
 
     private function event(): ?Event

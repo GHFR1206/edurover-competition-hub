@@ -251,6 +251,9 @@ class TeamController extends Controller
             'team' => $team,
             'registration' => $registration,
             'editable' => $registration && $registration->status->isEditableByCoach(),
+            'device' => $team->activeDevice(),
+            'apiBase' => rtrim((string) config('nanorobotic.device_api_url'), '/'),
+            'issuedKey' => session('issued_key'),
             'page' => 'team',
         ]);
     }

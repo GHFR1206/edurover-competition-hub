@@ -154,7 +154,7 @@ Keluar) di kanan navbar.
 
 | Peran | Aksi |
 |---|---|
-| Coach | Daftarkan tim + anggota (`/coach/tim/baru`), tambah/hapus anggota, ajukan verifikasi dengan consent, ajukan banding |
+| Coach | Daftarkan tim + anggota (`/coach/tim/baru`), tambah/hapus anggota, ajukan verifikasi dengan consent, **terbitkan/putar/cabut kunci robot tim sendiri** (`/coach/tim/{uuid}`), ajukan banding |
 | Event Admin | Buat event & maju tahap, atur status kategori (sampai *semua run selesai*), pilih mode penilaian kategori (juri/waktu), tugaskan/nonaktifkan operator & juri per arena, terbitkan/putar/cabut kunci API perangkat tim, jadwalkan/ubah/batalkan sesi run |
 | Operator Arena | Panggil/siapkan/mulai/selesaikan run di arena yang ditugaskan, catat insiden, **sahkan (dan koreksi) waktu resmi** yang dikirim robot |
 | Super Admin | Verifikasi registrasi, undang pengguna, ubah peran (termasuk promosi ke Coach + sekolah), aktif/nonaktifkan akun, pengaturan platform |
@@ -177,10 +177,14 @@ memverifikasi kunci dan menyimpan waktu.
 | `EnsureDeviceApiKey` | Memetakan kunci Bearer ke satu tim |
 | `DeviceMessageService` | Memvalidasi payload dan memanggil `TimingService` / `AchievementIngestService` |
 | Halaman *Perangkat Tim* | Event Admin menerbitkan, memutar, dan mencabut kunci (per tim atau sekaligus) |
+| Kartu *Perangkat Robot* di `/coach/tim/{uuid}` | Coach menerbitkan, memutar, dan mencabut kunci tim sendiri |
 
-Kunci per tim dikelola Event Admin di `/event-admin/perangkat-tim`. Satu tim punya satu kunci aktif;
-memutar kunci langsung menolak yang lama, dan mencabutnya menghentikan robot pada permintaan
-berikutnya. Hanya **hash SHA-256** kunci yang disimpan.
+Kunci per tim bisa diterbitkan dari dua tempat dengan aturan yang sama (`TeamDeviceKeyService`):
+Event Admin di `/event-admin/perangkat-tim`, atau coach sendiri di kartu **Perangkat Robot** pada
+halaman timnya. Satu tim punya satu kunci aktif; memutar kunci langsung menolak yang lama, dan
+mencabutnya menghentikan robot pada permintaan berikutnya. Hanya **hash SHA-256** kunci yang
+disimpan, dan kunci plaintext hanya tampil sekali saat diterbitkan. Putar/cabut ditolak selama tim
+punya run `ready`/`running` agar robot tidak terputus di tengah misi.
 
 Waktu yang dikirim robot adalah **usulan**: operator arena menekan *Sahkan waktu* (boleh dikoreksi)
 sebelum `official_time_ms` dipakai klasemen dan publikasi.
@@ -214,13 +218,14 @@ Badan balasan selalu memuat `ok`, `outcome`, dan `error` (bila ada). Status HTTP
 | `422` | `rejected` | Payload salah atau run sudah selesai — jangan diulang |
 | `409` | `retry` | Belum ada run aktif — simpan dan coba lagi nanti |
 | `401` | — | Kunci salah atau dicabut |
-| `403` | — | Arena sedang nonaktif |
+| `403` | — | Kunci tidak terhubung ke tim mana pun |
 | `429` | `retry` | Terlalu banyak permintaan per perangkat |
 
 ### Aturan yang berlaku
 
-- **Autentikasi**: kunci Bearer per arena. Kunci hanya berlaku untuk satu arena; arena nonaktif
-  ditolak. Pencabutan berlaku pada permintaan berikutnya.
+- **Autentikasi**: kunci Bearer per **tim**. Kunci memetakan ke satu tim, sehingga robot hanya
+  bisa menulis ke run timnya sendiri; arena dibaca dari run, bukan dari perangkat. Pencabutan
+  berlaku pada permintaan berikutnya.
 - **Satuan**: semua waktu **milidetik sejak start run** (monoton), bukan jam dinding. Selisih jam
   perangkat vs server tidak mempengaruhi hasil.
 - **Idempotent**: bacaan pertama yang disimpan; lap di-upsert berdasarkan `lap_no`, jadi perangkat
@@ -228,12 +233,14 @@ Badan balasan selalu memuat `ok`, `outcome`, dan `error` (bila ada). Status HTTP
   menerima pengulangan persis dari data yang tersimpan.
 - **Satu run berjalan per arena**: operator tidak bisa memulai run kedua selama run pertama masih
   `running`, sehingga perangkat tidak pernah ambigu soal run mana yang diwaktu.
-- **Efek**: `official_time_ms`, `lap_count`, `duration_seconds` terisi; run otomatis menjadi
-  `running` saat start dan `finished` saat finish. Status `dq`/`no_show` tidak pernah ditimpa.
+- **Efek**: `started_ms`, `finished_ms`, `lap_count`, `duration_seconds` terisi; run otomatis
+  menjadi `running` saat start dan `finished` saat finish. `official_time_ms` baru terisi setelah
+  operator menekan *Sahkan waktu*. Status `dq`/`no_show` tidak pernah ditimpa.
 - **Telemetri** tidak pernah masuk skor dan hanya disimpan bila `FEATURE_TELEMETRY=true`.
 
 Contoh sketch ESP32 (HTTPClient + TLS, buffer + retry) ada di
-[`docs/ESP32-HTTP.md`](docs/ESP32-HTTP.md).
+[`docs/ESP32-HTTP.md`](docs/ESP32-HTTP.md). Untuk mengarahkan tim coding robot yang membawa
+firmware sendiri, pakai [`docs/PROMPT-FIRMWARE-ROBOT.md`](docs/PROMPT-FIRMWARE-ROBOT.md).
 
 ### Mode penilaian kategori
 

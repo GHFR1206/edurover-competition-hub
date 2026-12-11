@@ -4,6 +4,10 @@ Panduan ini menggantikan `docs/ESP32-MQTT.md` yang sudah dihapus. Perangkat aren
 memakai broker; semua sinyal dikirim sebagai permintaan HTTPS ke `/api/v1/device/*` dengan header
 `Authorization: Bearer <kunci>`.
 
+> Menyambungkan firmware lomba yang sudah ada? Mulai dari
+> [`docs/PROMPT-FIRMWARE-ROBOT.md`](PROMPT-FIRMWARE-ROBOT.md): ringkasan kontrak, pemetaan
+> kejadian, prompt siap pakai, dan checklist sebelum dibawa ke arena.
+
 ## Ringkasan
 
 | Kebutuhan | Nilai |
@@ -23,6 +27,27 @@ menulis ke run tim lain. Satu tim boleh membawa beberapa robot: bedakan dengan l
 Waktu yang dikirim robot adalah **usulan**, bukan hasil resmi. Operator arena tetap menekan
 *Sahkan waktu* sebelum angka dipakai klasemen dan publikasi. Karena itu `accepts_start` pada
 `current-run` penting: sinyal `start` hanya diterima setelah operator menandai run `ready`.
+
+## Mendapatkan kunci
+
+Kunci diterbitkan per **tim**, bukan per arena maupun per robot. Ada dua pintu yang memakai
+aturan yang sama (`TeamDeviceKeyService`):
+
+| Aktor | Halaman | Kegunaan |
+|---|---|---|
+| Coach | `/coach/tim/{uuid}` → kartu **Perangkat Robot** | Terbitkan/putar/cabut kunci tim sendiri |
+| Event Admin | `/event-admin/perangkat-tim` | Terbitkan satu tim atau semua tim sekaligus |
+
+Coach cukup mendaftar akun, membuat tim, dan mengisi anggota; kartu *Perangkat Robot* di halaman
+tim langsung menampilkan **Base URL**, format header, dan tombol **Terbitkan kunci**. Kunci
+plaintext hanya tampil **sekali** setelah diterbitkan — salin ke program robot saat itu juga.
+Server hanya menyimpan hash SHA-256, jadi tidak ada tombol "lihat kunci lama"; bila kunci hilang,
+putar kunci baru dan isi ulang robot.
+
+**Putar/cabut ditolak saat tim punya run `ready` atau `running`.** Robot akan ditolak `401` di
+tengah misi dan data run itu hilang, jadi selesaikan run lewat operator dulu.
+
+Kunci yang sudah dicabut langsung ditolak pada permintaan berikutnya (`401`), tanpa masa tenggang.
 
 ## Alur yang disarankan
 
