@@ -3,12 +3,17 @@
 namespace Database\Seeders;
 
 use App\Enums\Level;
+use App\Enums\RunStatus;
 use App\Enums\ScoreObjectType;
+use App\Models\Arena;
 use App\Models\Category;
 use App\Models\Challenge;
+use App\Models\Run;
 use App\Models\ScoreObject;
+use App\Models\Team;
 use App\Models\TelemetryAttribute;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 /**
  * Arena colour test wiring: one robot event per colour pad.
@@ -23,10 +28,10 @@ use Illuminate\Database\Seeder;
  * to guess (the event is stored `unmapped`).
  *
  *   kuning  checkpoint  +10  maks 2 instance (seq 1..2)
- *   biru    achievement +10  tanpa batas
- *   merah   penalty     -10  tanpa batas (disimpan positif, dikurangkan engine)
- *   ungu    object      +10  maks 1 instance (seq 1)
- *   pink    object      +10  maks 1 instance (seq 1)
+ *   biru    achievement  +5  tanpa batas (EDUROVER_V28_23: +5 poin)
+ *   merah   penalty      -5  tanpa batas (EDUROVER_V28_23: -5 poin, disimpan positif)
+ *   ungu    object      +10  maks 1 instance (seq 1, gripper grip)
+ *   pink    object      +10  maks 1 instance (seq 1, gripper ungrip)
  *
  * `max_quantity` only bites when the robot sends `seq`; without it the ingest
  * layer skips the limit. Firmware must send `seq=1,2` for checkpoints and
@@ -64,11 +69,11 @@ class ArenaColorTestSeeder extends Seeder
                 'label' => 'Kuning (checkpoint)', 'description' => 'Robot melewati checkpoint kuning.',
                 'name' => 'Checkpoint kuning', 'type' => 'checkpoint', 'points' => 10, 'max' => 2, 'bonus' => false],
             ['sensor' => 'color', 'value' => 'blue', 'code' => 'UJI-BONUS',
-                'label' => 'Biru (bonus)', 'description' => 'Robot melewati penanda biru.',
-                'name' => 'Bonus biru', 'type' => 'achievement', 'points' => 10, 'max' => null, 'bonus' => true],
+                'label' => 'Biru (bonus +5)', 'description' => 'Robot melewati penanda biru (+5 poin).',
+                'name' => 'Bonus biru (+5)', 'type' => 'achievement', 'points' => 5, 'max' => null, 'bonus' => true],
             ['sensor' => 'color', 'value' => 'red', 'code' => 'UJI-PENALTI',
-                'label' => 'Merah (penalti)', 'description' => 'Robot melewati penanda merah (penalti).',
-                'name' => 'Penalti merah', 'type' => 'penalty', 'points' => 10, 'max' => null, 'bonus' => false],
+                'label' => 'Merah (penalti -5)', 'description' => 'Robot melewati penanda merah (-5 poin).',
+                'name' => 'Penalti merah (-5)', 'type' => 'penalty', 'points' => 5, 'max' => null, 'bonus' => false],
             ['sensor' => 'color', 'value' => 'purple', 'code' => 'UJI-JEPIT',
                 'label' => 'Ungu (gripper jepit)', 'description' => 'Robot menjepit objek di pad ungu.',
                 'name' => 'Gripper jepit', 'type' => 'object', 'points' => 10, 'max' => 1, 'bonus' => false],
@@ -97,6 +102,16 @@ class ArenaColorTestSeeder extends Seeder
 
             return;
         }
+
+        $challenge->update([
+            'name' => 'Uji Arena Warna SLTA (EDUROVER V28)',
+            'description' => 'Skenario pengujian SLTA sesuai firmware EDUROVER_V28_23: hitam = start, kuning = checkpoint (2x), biru = bonus (+5), merah = penalti (-5), ungu = gripper grip, pink = gripper ungrip, hijau = finish.',
+        ]);
+
+        $mappedCodes = array_column(self::mapping(), 'code');
+        ScoreObject::where('challenge_id', $challenge->id)
+            ->whereNotIn('code', $mappedCodes)
+            ->delete();
 
         $position = 200;
 
@@ -151,8 +166,61 @@ class ArenaColorTestSeeder extends Seeder
             ];
         }
 
+        // Pastikan tim SLTA memiliki run berstatus `ready` agar robot bisa langsung
+        // memanggil GET /current-run -> POST /start tanpa perlu ubah status manual.
+        $existingRunArenaId = Run::where('category_id', $category->id)->value('arena_id');
+        $arena = $existingRunArenaId
+            ? Arena::find($existingRunArenaId)
+            : Arena::where('event_id', $category->event_id)->orderByDesc('id')->first();
+
+        $readyRows = [];
+
+        if ($arena) {
+            $teams = Team::where('category_id', $category->id)->orderBy('id')->get();
+
+            foreach ($teams as $team) {
+                $readyRun = Run::where('team_id', $team->id)
+                    ->where('status', RunStatus::Ready)
+                    ->first();
+
+                if (! $readyRun) {
+                    $scheduled = Run::where('team_id', $team->id)
+                        ->where('status', RunStatus::Scheduled)
+                        ->orderBy('attempt_no')
+                        ->first();
+
+                    if ($scheduled) {
+                        $scheduled->update([
+                            'arena_id' => $arena->id,
+                            'status' => RunStatus::Ready,
+                            'scheduled_at' => now(),
+                        ]);
+                        $readyRun = $scheduled;
+                    } else {
+                        $nextAttempt = ((int) Run::where('team_id', $team->id)->max('attempt_no')) + 1;
+                        $readyRun = Run::create([
+                            'uuid' => (string) Str::uuid(),
+                            'event_id' => $category->event_id,
+                            'category_id' => $category->id,
+                            'arena_id' => $arena->id,
+                            'team_id' => $team->id,
+                            'attempt_no' => $nextAttempt,
+                            'status' => RunStatus::Ready,
+                            'scheduled_at' => now(),
+                        ]);
+                    }
+                }
+
+                $readyRows[] = [$team->name, $arena->name, $readyRun->attempt_no, $readyRun->status->value, $readyRun->uuid];
+            }
+        }
+
         $this->command?->info("Pemetaan warna uji pada tantangan \"{$challenge->name}\":");
         $this->command?->table(['Warna', 'Atribut', 'Objek skor', 'Poin', 'Maks'], $rows);
+        if ($readyRows !== []) {
+            $this->command?->info('Run SLTA siap uji (status = ready, accepts_start = true):');
+            $this->command?->table(['Tim', 'Arena', 'Percobaan', 'Status', 'Run UUID'], $readyRows);
+        }
         $this->command?->line('Hitam (start) dan hijau (finish) tidak dipetakan: pakai POST /start dan /finish.');
     }
 }
