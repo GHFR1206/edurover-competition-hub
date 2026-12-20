@@ -247,6 +247,8 @@ class DeviceMessageService
     public function achievementEvent(Team $team, array $data): array
     {
         $validator = Validator::make($data, [
+            'action' => ['required_with:encounter_id', 'string', 'in:check,avoided,violation,review'],
+            'encounter_id' => ['required_with:action', 'integer', 'min:1', 'max:4294967295'],
             'sensor' => ['required', 'string', 'max:32'],
             'value' => ['nullable', 'string', 'max:32'],
             'device_seq' => ['required', 'integer', 'min:0', 'max:9223372036854775807'],
@@ -258,6 +260,10 @@ class DeviceMessageService
 
         if ($validator->fails()) {
             return $this->ack(false, 'rejected', $validator->errors()->first(), $team);
+        }
+
+        if (isset($data['action']) && ($data['sensor'] !== 'color' || ($data['value'] ?? null) !== 'red')) {
+            return $this->ack(false, 'rejected', 'Aksi merah hanya untuk sensor color/red.', $team);
         }
 
         try {

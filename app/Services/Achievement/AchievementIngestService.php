@@ -64,6 +64,9 @@ class AchievementIngestService
 
         $sensor = (string) $payload['sensor'];
         $value = isset($payload['value']) && $payload['value'] !== '' ? (string) $payload['value'] : null;
+        if (isset($payload['encounter_id'])) {
+            $payload['encounter_id'] = (int) $payload['encounter_id'];
+        }
         $sequence = isset($payload['seq']) ? (int) $payload['seq'] : null;
 
         $attribute = $this->attribute($sensor, $value);
@@ -96,18 +99,42 @@ class AchievementIngestService
             $event = DB::transaction(function () use (
                 $run, $team, $object, $attribute, $sensor, $value, $sequence, $payload, $status, $reason, $device
             ) {
-                // EDUROVER V28.23 sends both RED_CHECK and PENALTY as color/red.
-                // Serialize arrivals so only the first distinct red per run is free.
+                $label = null;
                 if ($object?->type?->isPenalty() && strtolower($sensor) === 'color' && strtolower((string) $value) === 'red') {
+                    // Serialize check/result pairs, including retries with a new device_seq.
                     Run::whereKey($run->id)->lockForUpdate()->firstOrFail();
-                    $previous = $run->achievementEvents()
-                        ->where('source', 'robot')
-                        ->where('sensor', 'color')
-                        ->where('value', 'red')
-                        ->lockForUpdate()->first(['id']);
+                    $reds = $run->achievementEvents()->where('source', 'robot')
+                        ->where('sensor', 'color')->where('value', 'red')->lockForUpdate();
+                    $action = $payload['action'] ?? null;
 
-                    if (! $previous) {
-                        $status = AchievementStatus::RedCheck;
+                    if ($action === null) {
+                        // Older firmware provides no maneuver evidence.
+                        if (! $reds->first(['id'])) {
+                            $status = AchievementStatus::RedCheck;
+                        }
+                    } else {
+                        $id = (int) $payload['encounter_id'];
+                        $prior = $reds->where('device_id', $device)
+                            ->where('payload->encounter_id', $id)->get(['payload']);
+                        $hasCheck = $prior->contains('payload.action', 'check');
+                        $hasResult = $prior->contains(fn ($e) => $e->payload['action'] !== 'check');
+                        if ($action === 'check' ? $hasCheck : $hasResult) {
+                            return null;
+                        }
+
+                        $status = match ($action) {
+                            'check' => AchievementStatus::RedCheck,
+                            'avoided' => $hasCheck ? AchievementStatus::RedAvoided : AchievementStatus::Pending,
+                            default => AchievementStatus::Pending,
+                        };
+                        $description = match (true) {
+                            $status->isRedObservation() => $status->label(),
+                            $action === 'violation' => 'Terindikasi menerobos merah',
+                            default => 'Manuver belum pasti, perlu pemeriksaan juri',
+                        };
+                        $label = "Merah #{$id} · {$description}";
+                    }
+                    if ($status->isRedObservation()) {
                         $object = null;
                     }
                 }
@@ -128,11 +155,9 @@ class AchievementIngestService
                         : now(),
                     'received_at' => now(),
                     'status' => $status,
-                    'decided_at' => $status === AchievementStatus::RedCheck ? now() : null,
+                    'decided_at' => $status->isRedObservation() ? now() : null,
                     'source' => 'robot',
-                    'label' => $status === AchievementStatus::RedCheck
-                        ? $status->label()
-                        : $this->label($attribute, $object, $sequence, $reason),
+                    'label' => $label ?? ($status->isRedObservation() ? $status->label() : $this->label($attribute, $object, $sequence, $reason)),
                     'payload' => array_merge($payload, [
                         'mapping' => $object?->code,
                         'unmapped_reason' => $reason,
@@ -153,9 +178,13 @@ class AchievementIngestService
             throw $e;
         }
 
+        if (! $event) {
+            return ['outcome' => 'ignored', 'message' => 'Tahap manuver merah sudah tercatat.'];
+        }
+
         $event->load(['scoreObject', 'run.team']);
 
-        if ($event->status === AchievementStatus::RedCheck) {
+        if ($event->status->isRedObservation()) {
             return ['outcome' => 'accepted', 'event' => $event, 'candidates' => []];
         }
 

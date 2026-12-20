@@ -15,6 +15,19 @@ Instalasi yang berjalan memakai Compose di `~/Project/edurover-competition-hub` 
 
 Untuk instalasi baru, gabungkan `docker-compose.yml` dan `docker-compose.homelab.yml` dengan opsi `-f` pada Docker Compose. Siapkan APP_KEY, kredensial database dan Reverb unik di .env, dependensi Composer serta aset Vite. Set APP_HTTP_PORT=8000 dan REVERB_HTTP_PORT=8081 agar sesuai dengan port homelab. Untuk dataset contoh yang sudah memiliki objek SMA, `php artisan db:seed --class=SltaTelemetrySeeder --force` menghubungkan delapan atribut dengan objek skor. Pada database lomba yang sudah disesuaikan, kelola pemetaan lewat panel.
 
-## Cek merah EDUROVER V28.23
+## Manuver merah EDUROVER V28.23
 
-Firmware Arduino dan Mind+ mengirim `EVT_RED_CHECK` dan `EVT_PENALTY` sebagai `color/red` tanpa penanda manuver. Jika merah dipetakan ke satu objek penalti, web mencatat merah pertama yang diterima per run sebagai `red_check` dengan 0 poin dan tanpa voting. Pengiriman ulang dengan identitas perangkat dan `device_seq` yang sama diabaikan. Merah berikutnya perlu persetujuan juri sebelum mengurangi skor. Untuk mulai dari nol, buat run baru. Memulai ulang robot pada run yang sama tidak memberi kesempatan tambahan.
+Kirim ke `POST /api/v1/device/events` dengan kunci tim. Setiap pertemuan memakai dua pesan dengan `device_seq` berbeda. ID pertemuan mengikuti nomor pesan awal, bukan nomor titik fisik arena.
+
+```json
+{"sensor":"color","value":"red","device":"rover","device_seq":4,"encounter_id":4,"action":"check"}
+{"sensor":"color","value":"red","device":"rover","device_seq":5,"encounter_id":4,"action":"avoided"}
+```
+
+Untuk satu objek penalti merah, `check` dan `avoided` yang berpasangan bernilai nol. Hasil `violation` dan `review` serta `avoided` tanpa cek awal menunggu keputusan juri. Setujui hanya bila robot menerobos. Hasil pertama per run, perangkat dan pertemuan dipakai. Pengulangan hasil diabaikan. Jika komunikasi putus saat baru ada cek, periksa rekaman dan gunakan keputusan manual juri bila diperlukan.
+
+Firmware lama tanpa kedua kolom tambahan tetap memakai aturan satu cek gratis per run. Pasang firmware baru sebelum menguji dua titik. ESP32-S3 memakai pulsa encoder tanpa arah. Firmware memperkirakan arah dari perintah motor. Maju pada kedua roda setidaknya 2 cm hingga warna netral menandai dugaan pelanggaran. Mundur rata-rata minimal 4,5 cm, menemukan simpang lalu mengunci garis setelah berbelok menandai penghindaran. Waktu habis 10 detik atau berhenti saat manuver memicu pemeriksaan. Verifikasi ambang dengan robot dan arena sebenarnya.
+
+## Build firmware
+
+Salin `EDUROVER/Arduino/EDUROVER_V28_23/secrets.h.example` menjadi `secrets.h` dan isi konfigurasi privat. Gunakan ESP32 Arduino core 3.3.12, pustaka Adafruit BusIO, MCP23017 dan TCS34725, serta profil di `sketch.yaml`. Untuk Mind+ jalankan ulang instalasi integrasi lewat `Sistem/setup.py` pada komputer Mind+ agar runtime baru digunakan. Gunakan proyek `EDUROVER-Auto-28.23.mpcode`. File BIN dan hasil kompilasi memuat kredensial dan harus tetap privat. Jalankan `python3 tests/firmware/red_motion.py` untuk simulasi klasifikasi tanpa perangkat.

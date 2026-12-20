@@ -777,3 +777,48 @@ it('keeps a red checkpoint eligible for points on the first reading', function (
     ($this->api)('events', ['sensor' => 'color', 'value' => 'red', 'device_seq' => 1])
         ->assertOk()->assertJsonPath('status', 'pending');
 });
+
+it('scores confirmed penalties independently across two red encounters', function ($first, $second, $cost) {
+    $challenge = Challenge::factory()->create(['category_id' => $this->category->id]);
+    ScoreObject::factory()->create([
+        'challenge_id' => $challenge->id,
+        'telemetry_attribute_id' => TelemetryAttribute::whereSensor('color')->whereValue('red')->firstOrFail()->id,
+        'type' => 'penalty', 'points_per_unit' => 5, 'max_quantity' => null,
+    ]);
+    $red = ['sensor' => 'color', 'value' => 'red', 'device' => 'rover'];
+    foreach ([4 => $first, 8 => $second] as $id => $result) {
+        $pair = $red + ['encounter_id' => $id];
+        ($this->api)('events', $pair + ['action' => 'check', 'device_seq' => $id])
+            ->assertOk()->assertJsonPath('status', 'red_check');
+        ($this->api)('events', $pair + ['action' => $result, 'device_seq' => $id + 1])
+            ->assertOk()->assertJsonPath('status', $result === 'avoided' ? 'red_avoided' : 'pending');
+        ($this->api)('events', $pair + ['action' => $result, 'device_seq' => $id + 2])
+            ->assertOk()->assertJsonPath('outcome', 'ignored');
+    }
+    $scores = app(App\Services\ScoringService::class);
+    expect(AchievementEvent::count())->toBe(4)
+        ->and($scores->recalculate($this->run)->penalty_total)->toBe(0);
+    AchievementEvent::whereStatus('pending')->update(['status' => 'accepted']);
+    expect($scores->recalculate($this->run)->penalty_total)->toBe($cost);
+})->with([
+    ['avoided', 'avoided', 0],
+    ['violation', 'avoided', 5],
+    ['avoided', 'violation', 5],
+    ['violation', 'violation', 10],
+    ['review', 'avoided', 5],
+]);
+
+it('validates red pairs and requests review for an orphan avoidance', function () {
+    $challenge = Challenge::factory()->create(['category_id' => $this->category->id]);
+    ScoreObject::factory()->create([
+        'challenge_id' => $challenge->id,
+        'telemetry_attribute_id' => TelemetryAttribute::whereSensor('color')->whereValue('red')->firstOrFail()->id,
+        'type' => 'penalty',
+    ]);
+    $red = ['sensor' => 'color', 'value' => 'red', 'device_seq' => 5];
+    ($this->api)('events', $red + ['action' => 'avoided'])->assertUnprocessable();
+    ($this->api)('events', $red + ['encounter_id' => 4])->assertUnprocessable();
+    ($this->api)('events', $red + ['encounter_id' => 4, 'action' => 'avoided'])
+        ->assertOk()->assertJsonPath('status', 'pending');
+    expect(AchievementEvent::sole()->label)->toContain('pemeriksaan juri');
+});

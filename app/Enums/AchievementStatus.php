@@ -10,6 +10,7 @@ namespace App\Enums;
  */
 enum AchievementStatus: string
 {
+    case RedAvoided = 'red_avoided';
     case RedCheck = 'red_check';
     case Unmapped = 'unmapped';
     case Pending = 'pending';
@@ -21,7 +22,8 @@ enum AchievementStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::RedCheck => 'Cek merah awal (0 poin)',
+            self::RedAvoided => 'Berhasil menghindar (0 poin)',
+            self::RedCheck => 'Cek merah (0 poin)',
             self::Unmapped => 'Belum dipetakan',
             self::Pending => 'Menunggu voting',
             self::Accepted => 'Diterima',
@@ -29,6 +31,11 @@ enum AchievementStatus: string
             self::Tied => 'Seri (perlu Chief)',
             self::Overridden => 'Diputuskan Chief',
         };
+    }
+
+    public function isRedObservation(): bool
+    {
+        return $this === self::RedCheck || $this === self::RedAvoided;
     }
 
     /** Still waiting for a judge or the Chief Judge to decide. */
@@ -47,7 +54,7 @@ enum AchievementStatus: string
     public function tone(): string
     {
         return match ($this) {
-            self::RedCheck => 'khusus',
+            self::RedCheck, self::RedAvoided => 'khusus',
             self::Unmapped => 'perhatian',
             self::Pending => 'menunggu',
             self::Accepted => 'diterima',
