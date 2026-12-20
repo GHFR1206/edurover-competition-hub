@@ -199,6 +199,10 @@ class AchievementVotingService
         string $reason,
         ?ScoreObject $target = null,
     ): AchievementEvent {
+        if ($event->status === AchievementStatus::RedCheck) {
+            throw ValidationException::withMessages(['decision' => 'Cek merah awal tidak dinilai.']);
+        }
+
         if (! in_array($decision, ['accepted', 'rejected'], true)) {
             throw ValidationException::withMessages(['decision' => 'Keputusan harus diterima atau ditolak.']);
         }

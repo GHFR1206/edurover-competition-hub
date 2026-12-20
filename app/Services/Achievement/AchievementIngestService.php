@@ -21,8 +21,7 @@ use Throwable;
  * Turns one physical event published by a robot into an achievement event.
  *
  * The device only reports `sensor` + `value`; this service maps that pair to a
- * score object of the running challenge. Nothing about colours, sensors or
- * points is hardcoded here: the mapping is read from `telemetry_attributes`
+ * score object of the running challenge. The mapping is read from `telemetry_attributes`
  * and `score_objects`, both editable by an administrator.
  *
  * The team comes from the API key, so an event can only land on that team's
@@ -97,6 +96,22 @@ class AchievementIngestService
             $event = DB::transaction(function () use (
                 $run, $team, $object, $attribute, $sensor, $value, $sequence, $payload, $status, $reason, $device
             ) {
+                // EDUROVER V28.23 sends both RED_CHECK and PENALTY as color/red.
+                // Serialize arrivals so only the first distinct red per run is free.
+                if ($object?->type?->isPenalty() && strtolower($sensor) === 'color' && strtolower((string) $value) === 'red') {
+                    Run::whereKey($run->id)->lockForUpdate()->firstOrFail();
+                    $previous = $run->achievementEvents()
+                        ->where('source', 'robot')
+                        ->where('sensor', 'color')
+                        ->where('value', 'red')
+                        ->lockForUpdate()->first(['id']);
+
+                    if (! $previous) {
+                        $status = AchievementStatus::RedCheck;
+                        $object = null;
+                    }
+                }
+
                 return AchievementEvent::create([
                     'uuid' => (string) Str::uuid(),
                     'run_id' => $run->id,
@@ -113,8 +128,11 @@ class AchievementIngestService
                         : now(),
                     'received_at' => now(),
                     'status' => $status,
+                    'decided_at' => $status === AchievementStatus::RedCheck ? now() : null,
                     'source' => 'robot',
-                    'label' => $this->label($attribute, $object, $sequence, $reason),
+                    'label' => $status === AchievementStatus::RedCheck
+                        ? $status->label()
+                        : $this->label($attribute, $object, $sequence, $reason),
                     'payload' => array_merge($payload, [
                         'mapping' => $object?->code,
                         'unmapped_reason' => $reason,
@@ -136,6 +154,10 @@ class AchievementIngestService
         }
 
         $event->load(['scoreObject', 'run.team']);
+
+        if ($event->status === AchievementStatus::RedCheck) {
+            return ['outcome' => 'accepted', 'event' => $event, 'candidates' => []];
+        }
 
         AchievementProposed::dispatch($event);
 

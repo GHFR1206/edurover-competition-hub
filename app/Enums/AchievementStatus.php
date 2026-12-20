@@ -10,6 +10,7 @@ namespace App\Enums;
  */
 enum AchievementStatus: string
 {
+    case RedCheck = 'red_check';
     case Unmapped = 'unmapped';
     case Pending = 'pending';
     case Accepted = 'accepted';
@@ -20,6 +21,7 @@ enum AchievementStatus: string
     public function label(): string
     {
         return match ($this) {
+            self::RedCheck => 'Cek merah awal (0 poin)',
             self::Unmapped => 'Belum dipetakan',
             self::Pending => 'Menunggu voting',
             self::Accepted => 'Diterima',
@@ -45,6 +47,7 @@ enum AchievementStatus: string
     public function tone(): string
     {
         return match ($this) {
+            self::RedCheck => 'khusus',
             self::Unmapped => 'perhatian',
             self::Pending => 'menunggu',
             self::Accepted => 'diterima',

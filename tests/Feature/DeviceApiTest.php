@@ -738,3 +738,42 @@ it('rejects telemetry addressed to an unknown run', function () {
     ($this->api)('telemetry', ['run' => (string) Illuminate\Support\Str::uuid()])->assertUnprocessable();
     expect(TelemetryEvent::count())->toBe(0);
 });
+
+it('allows one red inspection per run and only proposes later distinct penalties', function () {
+    Illuminate\Support\Facades\Event::fake([App\Events\AchievementProposed::class]);
+    $challenge = Challenge::factory()->create(['category_id' => $this->category->id]);
+    $object = ScoreObject::factory()->create([
+        'challenge_id' => $challenge->id,
+        'telemetry_attribute_id' => TelemetryAttribute::whereSensor('color')->whereValue('red')->firstOrFail()->id,
+        'type' => 'penalty',
+        'points_per_unit' => 5,
+    ]);
+    $red = ['sensor' => 'color', 'value' => 'red', 'device' => 'edurover', 'device_seq' => 4];
+    ($this->api)('events', $red)->assertOk()->assertJsonPath('status', 'red_check')->assertJsonPath('candidates', []);
+    ($this->api)('events', $red)->assertOk()->assertJsonPath('outcome', 'ignored');
+    Illuminate\Support\Facades\Event::assertNotDispatched(App\Events\AchievementProposed::class);
+    $check = AchievementEvent::sole();
+    expect($check->score_object_id)->toBeNull()
+        ->and($check->decided_at)->not->toBeNull()
+        ->and($check->isAccepted())->toBeFalse()
+        ->and($check->isOpen())->toBeFalse();
+
+    $red['device_seq']++;
+    ($this->api)('events', $red)->assertOk()->assertJsonPath('status', 'pending');
+    expect(AchievementEvent::whereDeviceSeq(5)->sole()->score_object_id)->toBe($object->id);
+    Illuminate\Support\Facades\Event::assertDispatchedTimes(App\Events\AchievementProposed::class, 1);
+
+    $next = Run::createNextAttempt($this->run->only('event_id', 'team_id', 'category_id', 'arena_id') + ['status' => RunStatus::Ready]);
+    ($this->api)('events', $red + ['run' => $next->uuid])->assertOk()->assertJsonPath('status', 'red_check');
+});
+
+it('keeps a red checkpoint eligible for points on the first reading', function () {
+    $challenge = Challenge::factory()->create(['category_id' => $this->category->id]);
+    ScoreObject::factory()->create([
+        'challenge_id' => $challenge->id,
+        'telemetry_attribute_id' => TelemetryAttribute::whereSensor('color')->whereValue('red')->firstOrFail()->id,
+        'type' => 'checkpoint',
+    ]);
+    ($this->api)('events', ['sensor' => 'color', 'value' => 'red', 'device_seq' => 1])
+        ->assertOk()->assertJsonPath('status', 'pending');
+});
