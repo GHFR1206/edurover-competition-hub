@@ -41,42 +41,39 @@ class RegistrationResource extends Resource
                 Forms\Components\Section::make('Pendaftaran')
                     ->schema([
                         Forms\Components\Select::make('event_id')
+                            ->required()
                             ->label('Event')
                             ->relationship('event', 'name')
-                            ->disabled()
-                            ->dehydrated(false),
+                            ->disabled(fn () => ! auth()->user()->isSuperAdmin()),
                         Forms\Components\Select::make('category_id')
+                            ->required()
                             ->label('Kategori')
                             ->relationship('category', 'name')
-                            ->disabled()
-                            ->dehydrated(false),
+                            ->disabled(fn () => ! auth()->user()->isSuperAdmin()),
                         Forms\Components\Select::make('team_id')
+                            ->required()
                             ->label('Tim')
                             ->relationship('team', 'name')
-                            ->disabled()
-                            ->dehydrated(false),
+                            ->disabled(fn () => ! auth()->user()->isSuperAdmin()),
                         Forms\Components\Select::make('coach_id')
                             ->label('Coach')
                             ->relationship('coach', 'name')
-                            ->disabled()
-                            ->dehydrated(false),
+                            ->disabled(fn () => ! auth()->user()->isSuperAdmin()),
                         Forms\Components\Select::make('status')
+                            ->required()
                             ->label('Status')
                             ->options(collect(RegistrationStatus::cases())->mapWithKeys(fn ($s) => [$s->value => $s->label()]))
-                            ->disabled()
-                            ->dehydrated(false),
+                            ->disabled(fn () => ! auth()->user()->isSuperAdmin()),
                     ])->columns(2),
 
                 Forms\Components\Section::make('Persetujuan & Catatan')
                     ->schema([
                         Forms\Components\Toggle::make('consent_parent')
                             ->label('Persetujuan Orang Tua')
-                            ->disabled()
-                            ->dehydrated(false),
+                            ->disabled(fn () => ! auth()->user()->isSuperAdmin()),
                         Forms\Components\Toggle::make('consent_media')
                             ->label('Persetujuan Media')
-                            ->disabled()
-                            ->dehydrated(false),
+                            ->disabled(fn () => ! auth()->user()->isSuperAdmin()),
                         Forms\Components\Textarea::make('rejection_reason')
                             ->label('Alasan Penolakan')
                             ->rows(3)
@@ -239,13 +236,14 @@ class RegistrationResource extends Resource
 
     public static function canCreate(): bool
     {
-        return false;
+        return auth()->user()?->isSuperAdmin() ?? false;
     }
 
     public static function getPages(): array
     {
         return [
             'index' => Pages\ListRegistrations::route('/'),
+            'create' => Pages\CreateRegistration::route('/create'),
             'edit' => Pages\EditRegistration::route('/{record}/edit'),
         ];
     }

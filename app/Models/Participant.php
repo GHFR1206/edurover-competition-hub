@@ -41,6 +41,15 @@ class Participant extends Model
         return $this->belongsTo(Team::class);
     }
 
+    protected static function booted(): void
+    {
+        static::saving(function (self $participant) {
+            if ($participant->isDirty('nisn')) {
+                $participant->nisn_hash = self::hashNisn($participant->nisn);
+            }
+        });
+    }
+
     /** Blind index for duplicate checks without decrypting. */
     public static function hashNisn(?string $nisn): ?string
     {

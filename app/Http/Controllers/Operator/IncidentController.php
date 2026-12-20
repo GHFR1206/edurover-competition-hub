@@ -90,9 +90,6 @@ class IncidentController extends Controller
     /** @return Collection<int, int> */
     private function arenaIds(Request $request): Collection
     {
-        return $request->user()->arenaAssignments()
-            ->where('role', 'operator')
-            ->where('is_active', true)
-            ->pluck('arena_id');
+        return $request->user()->assignedArenaIds('operator');
     }
 }

@@ -727,3 +727,14 @@ it('refuses to start a second run while another is running in the arena', functi
     expect($this->run->fresh()->status)->toBe(RunStatus::Ready)
         ->and($otherRun->fresh()->status)->toBe(RunStatus::Running);
 });
+
+it('rejects an invalid run identifier before recording timing', function () {
+    ($this->api)('start', ['run' => [], 'started_ms' => 0])->assertUnprocessable();
+    expect($this->run->fresh()->status)->toBe(RunStatus::Ready);
+});
+
+it('rejects telemetry addressed to an unknown run', function () {
+    config()->set('nanorobotic.telemetry_enabled', true);
+    ($this->api)('telemetry', ['run' => (string) Illuminate\Support\Str::uuid()])->assertUnprocessable();
+    expect(TelemetryEvent::count())->toBe(0);
+});

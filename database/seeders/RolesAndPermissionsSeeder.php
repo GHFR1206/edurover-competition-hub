@@ -45,11 +45,9 @@ class RolesAndPermissionsSeeder extends Seeder
         }
 
         $matrix = [
-            RoleEnum::SuperAdmin->value => [
-                'event.manage', 'arena.manage', 'schedule.manage', 'challenge.manage', 'rulebook.manage', 'rulebook.lock',
-                'run.assign', 'results.view.all', 'registration.manage', 'registration.verify',
-                'evidence.view', 'audit.view', 'export.results', 'export.certificates', 'export.curation',
-            ],
+            // Super Admin holds every permission. `Gate::before` (AppServiceProvider)
+            // additionally bypasses policy rules that depend on an arena assignment.
+            RoleEnum::SuperAdmin->value => $permissions,
             RoleEnum::EventAdmin->value => [
                 'event.manage', 'arena.manage', 'schedule.manage', 'challenge.manage', 'rulebook.manage', 'rulebook.lock',
                 'run.assign', 'results.view.all', 'registration.manage', 'registration.verify',

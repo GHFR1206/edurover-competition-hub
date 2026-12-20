@@ -69,9 +69,6 @@ class ScoringController extends Controller
     /** Arena ids where this judge is actively assigned. */
     private function arenaIds(Request $request): Collection
     {
-        return $request->user()->arenaAssignments()
-            ->where('role', 'judge')
-            ->where('is_active', true)
-            ->pluck('arena_id');
+        return $request->user()->assignedArenaIds('judge');
     }
 }

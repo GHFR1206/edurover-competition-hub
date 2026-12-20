@@ -186,7 +186,12 @@
         </section>
 
         <div class="actions">
-            <a class="chip" href="{{ route('judge.achievements.index') }}">← Kembali ke antrean</a>
+            @if ($event->run?->arena && $event->run?->team)
+                <a class="chip" href="{{ route('judge.achievements.team', [$event->run->arena, $event->run->team]) }}">← Kembali ke antrean {{ $event->run->team->name }}</a>
+                <a class="chip" href="{{ route('judge.achievements.arena', $event->run->arena) }}">Tim di {{ $event->run->arena->name }}</a>
+            @else
+                <a class="chip" href="{{ route('judge.achievements.index') }}">← Kembali ke antrean</a>
+            @endif
         </div>
     </main>
 </div>

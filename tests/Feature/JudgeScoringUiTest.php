@@ -49,46 +49,115 @@ beforeEach(function () {
     ]);
 });
 
-it('renders the judge voting queue with the pending achievement', function () {
-    AchievementEvent::create([
-        'run_id' => $this->run->id,
-        'arena_id' => $this->arena->id,
-        'score_object_id' => $this->object->id,
+function pendingEvent(Run $run, string $label, int $seq = 1): AchievementEvent
+{
+    return AchievementEvent::create([
+        'run_id' => $run->id,
+        'arena_id' => $run->arena_id,
+        'score_object_id' => test()->object->id,
         'sensor' => 'color',
         'value' => 'purple',
-        'device_seq' => 1,
+        'device_seq' => $seq,
         'received_at' => now(),
         'status' => AchievementStatus::Pending,
         'source' => 'robot',
-        'label' => 'Bergerak maju',
+        'label' => $label,
     ]);
+}
+
+it('lists only the assigned arenas on the judge pencapaian landing page', function () {
+    $otherArena = Arena::factory()->create(['event_id' => $this->event->id, 'name' => 'Arena Asing']);
+    pendingEvent($this->run, 'Bergerak maju');
 
     $this->actingAs($this->judge)
         ->get(route('judge.achievements.index'))
         ->assertOk()
-        ->assertSee('Antrean Pencapaian')
-        ->assertSee('Bergerak maju');
+        ->assertSee($this->arena->name)
+        ->assertSee('1 menunggu suara')
+        ->assertDontSee('Arena Asing')
+        // The queue itself lives one level deeper now.
+        ->assertDontSee('Bergerak maju');
+});
+
+it('lists the teams of an arena with their own pending counts', function () {
+    $otherTeam = Team::factory()->create(['category_id' => $this->category->id]);
+    Run::factory()->create([
+        'event_id' => $this->event->id,
+        'category_id' => $this->category->id,
+        'arena_id' => $this->arena->id,
+        'team_id' => $otherTeam->id,
+        'status' => RunStatus::Ready,
+    ]);
+    pendingEvent($this->run, 'Bergerak maju');
+
+    $this->actingAs($this->judge)
+        ->get(route('judge.achievements.arena', $this->arena))
+        ->assertOk()
+        ->assertSee($this->team->name)
+        ->assertSee($otherTeam->name)
+        ->assertSee('1 menunggu suara')
+        ->assertSee('Tidak ada antrean');
+});
+
+it('shows only that team queue inside the arena', function () {
+    $otherTeam = Team::factory()->create(['category_id' => $this->category->id]);
+    $otherRun = Run::factory()->create([
+        'event_id' => $this->event->id,
+        'category_id' => $this->category->id,
+        'arena_id' => $this->arena->id,
+        'team_id' => $otherTeam->id,
+        'status' => RunStatus::Running,
+    ]);
+    pendingEvent($this->run, 'Bergerak maju');
+    pendingEvent($otherRun, 'Milik tim lain', 2);
+
+    $this->actingAs($this->judge)
+        ->get(route('judge.achievements.team', [$this->arena, $this->team]))
+        ->assertOk()
+        ->assertSee($this->team->name)
+        ->assertSee('1 MENUNGGU')
+        ->assertSee('Bergerak maju')
+        ->assertDontSee('Milik tim lain');
+});
+
+it('blocks a judge from an arena they are not assigned to', function () {
+    $otherArena = Arena::factory()->create(['event_id' => $this->event->id]);
+
+    $this->actingAs($this->judge)
+        ->get(route('judge.achievements.arena', $otherArena))
+        ->assertForbidden();
+
+    $this->actingAs($this->judge)
+        ->get(route('judge.achievements.team', [$otherArena, $this->team]))
+        ->assertForbidden();
+});
+
+it('returns 404 for a team without runs in that arena', function () {
+    $stranger = Team::factory()->create(['category_id' => $this->category->id]);
+
+    $this->actingAs($this->judge)
+        ->get(route('judge.achievements.team', [$this->arena, $stranger]))
+        ->assertNotFound();
+});
+
+it('keeps the voting detail page reachable and links back to the team queue', function () {
+    $event = pendingEvent($this->run, 'Bergerak maju');
+
+    $this->actingAs($this->judge)
+        ->get(route('judge.achievements.show', $event))
+        ->assertOk()
+        ->assertSee(route('judge.achievements.team', [$this->arena, $this->team]), false);
 });
 
 it('shows the run list with the pending-vote count', function () {
-    AchievementEvent::create([
-        'run_id' => $this->run->id,
-        'arena_id' => $this->arena->id,
-        'score_object_id' => $this->object->id,
-        'sensor' => 'color',
-        'value' => 'purple',
-        'device_seq' => 1,
-        'received_at' => now(),
-        'status' => AchievementStatus::Pending,
-        'source' => 'robot',
-        'label' => 'Bergerak maju',
-    ]);
+    pendingEvent($this->run, 'Bergerak maju');
 
     $this->actingAs($this->judge)
         ->get(route('judge.tasks.index'))
         ->assertOk()
         ->assertSee('Daftar Run')
-        ->assertSee('1 menunggu suara');
+        ->assertSee('1 menunggu suara')
+        ->assertSee(route('judge.achievements.team', [$this->arena, $this->team]), false);
 });
 
 it('no longer exposes the legacy manual scoring page', function () {

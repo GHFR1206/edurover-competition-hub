@@ -24,7 +24,8 @@ class ScheduleController extends Controller
 {
     public function index(Request $request): View
     {
-        $event = Event::with(['categories', 'arenas'])->latest('starts_at')->first();
+        $events = Event::latest('starts_at')->get();
+        $event = $request->filled('event') ? $events->findOrFail($request->integer('event')) : $events->first();
 
         $runs = Run::with(['team.school', 'arena', 'category'])
             ->when($event, fn ($q) => $q->where('event_id', $event->id))
@@ -39,6 +40,7 @@ class ScheduleController extends Controller
 
         return view('event-admin.schedule', [
             'event' => $event,
+            'events' => $events,
             'runs' => $runs,
             'arenas' => $event?->arenas ?? collect(),
             'teams' => $event
@@ -70,25 +72,23 @@ class ScheduleController extends Controller
 
         $arena = Arena::findOrFail($validated['arena_id']);
 
-        // Each new session for a team is the next attempt (re-runs included).
-        $attemptNo = (int) Run::where('category_id', $team->category_id)
-            ->where('team_id', $team->id)
-            ->max('attempt_no') + 1;
+        if ($arena->event_id !== $team->category->event_id) {
+            return back()->withErrors(['arena_id' => 'Arena dan tim harus berasal dari event yang sama.']);
+        }
 
         $slot = $this->slotFor($arena, $team->category, $startsAt, $duration);
 
-        Run::create([
+        Run::createNextAttempt([
             'event_id' => $team->category->event_id,
             'category_id' => $team->category_id,
             'arena_id' => $arena->id,
             'team_id' => $team->id,
             'heat_slot_id' => $slot->id,
-            'attempt_no' => $attemptNo,
             'status' => RunStatus::Scheduled,
             'scheduled_at' => $startsAt,
         ]);
 
-        return redirect()->route('eventadmin.schedule.index')
+        return redirect()->route('eventadmin.schedule.index', $request->filled('event') ? ['event' => $arena->event_id] : [])
             ->with('status', "Sesi {$team->name} ditambahkan pada {$startsAt->format('H:i')} WIB. Tidak ada bentrok arena atau tim.");
     }
 
@@ -132,7 +132,7 @@ class ScheduleController extends Controller
 
         $this->pruneSlot($oldSlot);
 
-        return redirect()->route('eventadmin.schedule.index')
+        return redirect()->route('eventadmin.schedule.index', $request->filled('event') ? ['event' => $arena->event_id] : [])
             ->with('status', "Sesi {$run->team?->name} dipindahkan ke {$arena->name} pada {$startsAt->format('d M Y, H:i')} WIB.");
     }
 

@@ -35,6 +35,7 @@ class CategoriesRelationManager extends RelationManager
                     ->label('Persona')
                     ->maxLength(255),
                 Forms\Components\Select::make('status')
+                    ->disabled(fn () => ! auth()->user()->isSuperAdmin())
                     ->label('Status')
                     ->options(collect(CategoryStatus::cases())->mapWithKeys(fn ($s) => [$s->value => $s->label()]))
                     ->default('registration')

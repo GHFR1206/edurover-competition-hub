@@ -23,36 +23,51 @@
         <section class="card achievement-card">
             <code>DAFTAR RUN · {{ $runs->count() }} RUN</code>
             <h2>Tugas Anda</h2>
-            <p class="muted">Hanya run pada arena tempat Anda ditugaskan dan aktif yang muncul di sini.</p>
-            <div class="checkpoints">
-                @forelse ($runs as $run)
+            <p class="muted">Run dikelompokkan per arena, lalu per tim. Hanya arena tempat Anda ditugaskan dan aktif yang muncul di sini.</p>
+            @forelse ($runs->groupBy('arena_id') as $arenaRuns)
+                @php
+                    $arena = $arenaRuns->first()->arena;
+                @endphp
+                <h3 style="margin:1.2rem 0 .4rem">
+                    <a href="{{ route('judge.achievements.arena', $arena) }}">{{ $arena?->name }}</a>
+                    <small class="muted">· {{ $arenaRuns->pluck('team_id')->unique()->count() }} tim</small>
+                </h3>
+                <div class="checkpoints">
+                @foreach ($arenaRuns->groupBy('team_id') as $teamRuns)
                     @php
-                        $open = $run->achievementEvents
+                        $team = $teamRuns->first()->team;
+                        $open = $teamRuns->flatMap->achievementEvents
                             ->whereIn('status', [
                                 \App\Enums\AchievementStatus::Unmapped,
                                 \App\Enums\AchievementStatus::Pending,
                                 \App\Enums\AchievementStatus::Tied,
                             ])
                             ->count();
+                        $latest = $teamRuns->sortByDesc('attempt_no')->first();
                     @endphp
                     <article class="checkpoint">
                         <div>
-                            <h3>{{ $run->team?->name }} · {{ $run->arena?->name }}</h3>
+                            <h3>{{ $team?->name }}</h3>
                             <span>
-                                {{ $run->team?->school?->name }} ·
-                                {{ $run->category?->level->publicLabel() }} ·
-                                Status run: {{ $run->status->label() }}
+                                {{ $team?->school?->name }} ·
+                                {{ $latest->category?->level?->publicLabel() }} ·
+                                {{ $teamRuns->count() }} run · Status terakhir: {{ $latest->status->label() }}
                             </span>
                         </div>
                         <em class="{{ $open > 0 ? 'warning' : 'success' }}">
                             {{ $open > 0 ? $open.' menunggu suara' : '✓ Tidak ada antrean' }}
                         </em>
                         <div class="progress"><i style="width:{{ $open > 0 ? 100 : 0 }}%"></i></div>
-                        <a class="chip active" href="{{ route('judge.achievements.index') }}">
-                            Buka antrean pencapaian
-                        </a>
+                        @if ($arena && $team)
+                            <a class="chip active" href="{{ route('judge.achievements.team', [$arena, $team]) }}">
+                                Buka antrean tim
+                            </a>
+                        @endif
                     </article>
-                @empty
+                @endforeach
+                </div>
+            @empty
+                <div class="checkpoints">
                     <article class="checkpoint">
                         <div>
                             <h3>Belum ada run</h3>
@@ -60,8 +75,8 @@
                         </div>
                         <em class="neutral">Kosong</em>
                     </article>
-                @endforelse
-            </div>
+                </div>
+            @endforelse
         </section>
 
         <div class="yellow-note">

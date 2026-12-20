@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 
 class Run extends Model
 {
@@ -45,6 +46,20 @@ class Run extends Model
             'official_time_ms' => 'integer',
             'lap_count' => 'integer',
         ];
+    }
+
+    public static function createNextAttempt(array $attributes): self
+    {
+        return DB::transaction(function () use ($attributes) {
+            Team::whereKey($attributes['team_id'])->lockForUpdate()->firstOrFail();
+            $last = static::withTrashed()->where('team_id', $attributes['team_id'])
+                ->where('category_id', $attributes['category_id'])
+                ->orderByDesc('attempt_no')->lockForUpdate()->value('attempt_no');
+
+            $attributes['attempt_no'] = ((int) $last) + 1;
+
+            return static::create($attributes);
+        }, 3);
     }
 
     /** @return BelongsTo<Event, Run> */

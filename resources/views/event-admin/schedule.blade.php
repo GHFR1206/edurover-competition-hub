@@ -16,9 +16,20 @@
 @endif
 
 <section class="card">
+    <form method="GET" action="{{ route('eventadmin.schedule.index') }}">
+        <label class="field">Event
+            <select name="event">
+                @foreach ($events as $option)
+                    <option value="{{ $option->id }}" @selected($option->is($event))>{{ $option->name }}</option>
+                @endforeach
+            </select>
+        </label>
+        <button class="button">Tampilkan jadwal</button>
+    </form>
     <h2>Tambah sesi</h2>
     <form method="POST" action="{{ route('eventadmin.schedule.store') }}">
         @csrf
+            <input type="hidden" name="event" value="{{ $event?->id }}">
         <div class="form-grid two">
             <label class="field"><span>Tim</span>
                 <select name="team_id" required>
@@ -52,9 +63,9 @@
 </section>
 
 <div class="chips">
-    <a class="chip {{ ! $arenaFilter ? 'active' : '' }}" href="{{ route('eventadmin.schedule.index') }}">Semua arena</a>
+    <a class="chip {{ ! $arenaFilter ? 'active' : '' }}" href="{{ route('eventadmin.schedule.index', ['event' => $event?->id]) }}">Semua arena</a>
     @foreach ($arenas as $arena)
-        <a class="chip {{ $arenaFilter === $arena->id ? 'active' : '' }}" href="{{ route('eventadmin.schedule.index', ['arena' => $arena->id]) }}">{{ $arena->name }}</a>
+        <a class="chip {{ $arenaFilter === $arena->id ? 'active' : '' }}" href="{{ route('eventadmin.schedule.index', ['event' => $event?->id, 'arena' => $arena->id]) }}">{{ $arena->name }}</a>
     @endforeach
 </div>
 
@@ -73,6 +84,7 @@
                         <form method="POST" action="{{ route('eventadmin.schedule.destroy', $run) }}"
                               onsubmit="return confirm('Batalkan sesi ini?')">
                             @csrf
+            <input type="hidden" name="event" value="{{ $event?->id }}">
                             @method('DELETE')
                             <button class="chip" type="submit">Batalkan</button>
                         </form>
@@ -83,6 +95,7 @@
                         <summary class="chip">Ubah jadwal</summary>
                         <form method="POST" action="{{ route('eventadmin.schedule.update', $run) }}">
                             @csrf
+            <input type="hidden" name="event" value="{{ $event?->id }}">
                             @method('PATCH')
                             <label class="field"><span>Arena</span>
                                 <select name="arena_id" required>

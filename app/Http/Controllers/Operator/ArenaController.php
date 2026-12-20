@@ -168,10 +168,7 @@ class ArenaController extends Controller
     /** @return Collection<int, Arena> */
     private function arenas(Request $request): Collection
     {
-        $ids = $request->user()->arenaAssignments()
-            ->where('role', 'operator')
-            ->where('is_active', true)
-            ->pluck('arena_id');
+        $ids = $request->user()->assignedArenaIds('operator');
 
         return Arena::with('event')->whereIn('id', $ids)->get();
     }

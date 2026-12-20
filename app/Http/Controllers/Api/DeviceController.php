@@ -149,7 +149,7 @@ class DeviceController extends Controller
 
         $data = json_decode($content, true, 16);
 
-        return is_array($data) ? $data : null;
+        return str_starts_with($content, '{') && is_array($data) ? $data : null;
     }
 
     /**

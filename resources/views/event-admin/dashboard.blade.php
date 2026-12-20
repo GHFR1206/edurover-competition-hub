@@ -6,6 +6,9 @@
 @section('hero-subtitle', 'Kelola event dan tahap kompetisi, dari ide sampai garis finis.')
 
 @section('content')
+<div class="row-actions">
+    <a class="button primary" href="{{ route('filament.admin.pages.dashboard') }}">Kelola data kompetisi</a>
+</div>
 <div class="stats">
     <section class="card stat">
         <span class="eyebrow">TIM TERDAFTAR</span>

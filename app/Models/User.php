@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
@@ -76,6 +77,29 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmailContr
     public function isRole(RoleEnum $role): bool
     {
         return $this->hasRole($role->value);
+    }
+
+    public function isSuperAdmin(): bool
+    {
+        return $this->isRole(RoleEnum::SuperAdmin);
+    }
+
+    /**
+     * Arena ids this user may work on in the given arena role (`judge` or
+     * `operator`). A Super Admin is not tied to assignments and sees every arena.
+     *
+     * @return Collection<int, int>
+     */
+    public function assignedArenaIds(string $role): Collection
+    {
+        if ($this->isSuperAdmin()) {
+            return Arena::query()->pluck('id');
+        }
+
+        return $this->arenaAssignments()
+            ->where('role', $role)
+            ->where('is_active', true)
+            ->pluck('arena_id');
     }
 
     /** Public URL for the uploaded avatar, or null when none was uploaded. */

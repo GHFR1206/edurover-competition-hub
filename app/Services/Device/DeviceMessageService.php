@@ -141,6 +141,7 @@ class DeviceMessageService
             ],
         };
 
+        $rules['run'] = ['sometimes', 'required', 'uuid'];
         $validator = Validator::make($data, $rules);
 
         if ($validator->fails()) {
@@ -249,7 +250,7 @@ class DeviceMessageService
             'sensor' => ['required', 'string', 'max:32'],
             'value' => ['nullable', 'string', 'max:32'],
             'device_seq' => ['required', 'integer', 'min:0', 'max:9223372036854775807'],
-            'run' => ['nullable', 'string', 'max:64'],
+            'run' => ['sometimes', 'required', 'uuid'],
             'seq' => ['nullable', 'integer', 'min:1', 'max:255'],
             'at_ms' => ['nullable', 'integer', 'min:0'],
             'device' => ['nullable', 'string', 'max:64'],
@@ -296,7 +297,7 @@ class DeviceMessageService
 
         $validator = Validator::make($data, [
             'event' => ['nullable', 'string', 'max:64'],
-            'run' => ['nullable', 'string', 'max:64'],
+            'run' => ['sometimes', 'required', 'uuid'],
             'metrics' => ['nullable', 'array'],
             'occurred_ms' => ['nullable', 'integer', 'min:0'],
         ]);
@@ -308,8 +309,8 @@ class DeviceMessageService
         $validated = $validator->validated();
         $run = $this->resolveRun($team, $validated['run'] ?? null);
 
-        if ($run && $run->team_id !== $team->id) {
-            $run = null;
+        if (isset($validated['run']) && (! $run || $run->team_id !== $team->id)) {
+            return $this->ack(false, 'rejected', 'Run tidak tersedia untuk tim ini.', $team);
         }
 
         try {

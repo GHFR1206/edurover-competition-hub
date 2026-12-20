@@ -30,7 +30,8 @@ RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
         zip
 
 # Apache modules
-RUN a2enmod rewrite headers
+COPY docker/php/reverb-proxy.conf /etc/apache2/conf-available/reverb-proxy.conf
+RUN a2enmod rewrite headers proxy proxy_http && a2enconf reverb-proxy
 
 # Composer
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer

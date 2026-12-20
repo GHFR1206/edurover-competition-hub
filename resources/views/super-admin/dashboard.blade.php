@@ -12,6 +12,9 @@
 @endsection
 
 @section('content')
+<div class="row-actions">
+    <a class="button primary" href="{{ route('filament.admin.pages.dashboard') }}">Kelola data platform</a>
+</div>
 <div class="content summary-content">
     <div class="stats">
         <section class="card stat" style="--delay:0ms">

@@ -23,3 +23,9 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 /.github/workflows/ci.yml
+
+/kode_robot/EduRover_SLTA_Test/hub_secrets.h
+/EDUROVER_V28_23/secrets.h
+
+/EDUROVER/
+/EDUROVER-Mitra-*.zip
